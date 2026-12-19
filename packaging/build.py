@@ -53,6 +53,7 @@ def build(tmp,out,offline):
     for t in (BASE/'tests').glob('test_*.py'):
         copy(t,src/'tests'/t.name)
     copy(BASE/'.gitignore',src/'.gitignore')
+    copy(BASE/'docs/banner.svg',src/'docs/banner.svg')
     copy(HERE/'initialize.py',lib/'initialize.py')
     copy(HERE/NAME,pkg/'usr/bin'/NAME,0o755)
     copy(HERE/(NAME+'.service'),pkg/'usr/lib/systemd/system'/(NAME+'.service'))

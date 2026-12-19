@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="216" viewBox="0 0 1080 216" role="img" aria-labelledby="title desc">
+  <title id="title">Couch Pups NVR</title>
+  <desc id="desc">Self-hosted video recorder with a shared timeline for motion and pet detections</desc>
+  <defs>
+    <linearGradient id="panel" x2="1" y2=".35">
+      <stop stop-color="#10151e"/><stop offset="1" stop-color="#172335"/>
+    </linearGradient>
+    <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="610" x2="1040">
+      <stop stop-color="white" stop-opacity="0"/><stop offset=".32" stop-color="white"/>
+    </linearGradient>
+    <mask id="timeline"><rect x="560" width="520" height="216" fill="url(#fade)"/></mask>
+    <pattern id="ticks" width="36" height="12" patternUnits="userSpaceOnUse">
+      <path d="M1 0v10m12-10v5m12-5v5" stroke="#71849b" stroke-width="1.5"/>
+    </pattern>
+    <g id="paw" fill="currentColor">
+      <ellipse cx="11" cy="18" rx="2.5" ry="3.6" transform="rotate(-25 11 18)"/>
+      <ellipse cx="16.6" cy="13" rx="2.6" ry="3.8"/>
+      <ellipse cx="23.4" cy="13" rx="2.6" ry="3.8"/>
+      <ellipse cx="29" cy="18" rx="2.5" ry="3.6" transform="rotate(25 29 18)"/>
+      <path d="M13 24q7-11 14 0c3 4 0 7-4 5q-3-1-6 0c-4 2-7-1-4-5"/>
+    </g>
+  </defs>
+  <rect x="1" y="1" width="1078" height="214" rx="24" fill="url(#panel)" stroke="#29384d" stroke-width="2"/>
+  <g transform="translate(50 62) scale(2.2)" color="#639eff">
+    <path d="M3 13V8Q3 4 7 4H13M27 4H33Q37 4 37 8V13M3 27V32Q3 36 7 36H13M27 36H33Q37 36 37 32V27" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <use href="#paw"/>
+  </g>
+  <g font-family="Inter,system-ui,sans-serif">
+    <text x="162" y="111" font-size="55" font-weight="750" fill="#f2f5fc" letter-spacing="-2.8">Couch Pups</text>
+    <rect x="516" y="71" width="80" height="40" rx="9" fill="none" stroke="#455570" stroke-width="2"/>
+    <text x="557" y="99" text-anchor="middle" fill="#b6c9e2" font-size="21" letter-spacing="2" font-weight="600">NVR</text>
+    <text x="165" y="150" font-size="24" fill="#a9b9ce">Self-hosted video recorder</text>
+  </g>
+  <g mask="url(#timeline)">
+    <rect x="628" y="48" width="452" height="12" fill="url(#ticks)"/>
+    <path d="M610 83H1080M610 122H1080M610 161H1080" stroke="#253449" stroke-width="30"/>
+    <path d="M610 83H939M954 83H1080M610 122H757M780 122H1080M610 161H995" stroke="#3566a2" stroke-width="30"/>
+    <path d="M610 122H757M780 122H1080" stroke="#5b9ef8" stroke-width="30"/>
+    <path d="M819 122H937" stroke="#152138" stroke-width="14" stroke-linecap="round"/>
+    <path d="M819 122H937" stroke="#c3a2ff" stroke-width="10" stroke-linecap="round"/>
+    <rect x="794" y="105" width="34" height="34" rx="9" fill="#10192b"/>
+    <use href="#paw" transform="translate(791 102)" color="#d5b9ff"/>
+    <rect x="716" y="66" width="34" height="34" rx="9" fill="#091b2a"/>
+    <path d="M721 83h6l4-10 5 20 4-10h5" fill="none" stroke="#8af0eb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M895 49V187" stroke="#ffbd63" stroke-width="3"/>
+    <path d="M887 38h16v11l-8 8-8-8z" fill="#ffbd63"/>
+  </g>
+</svg>

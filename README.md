@@ -1,90 +1,60 @@
-# Couch Pups NVR
+<p align="center">
+  <img src="docs/banner.svg" alt="Couch Pups NVR — Self-hosted video recorder" width="100%">
+</p>
 
-Watch your IP cameras in a browser, save video on your own server and review several cameras together on one timeline.
+<p align="center">
+  <strong><a href="https://github.com/kochjoey/couch-pups-nvr/raw/refs/heads/main/downloads/couch-pups-nvr.deb">Download for Debian 13</a></strong>
+  &nbsp; · &nbsp; <a href="#installation">Installation</a>
+  &nbsp; · &nbsp; <a href="User-Manual.pdf">User manual</a>
+  &nbsp; · &nbsp; <a href="LICENSE">GPLv3</a>
+</p>
 
-[Illustrated user manual](User-Manual.pdf) · [Installation](#installation) · [License](#license)
+Watch your IP cameras in a browser and keep your recordings on your own server. Review the same moment from several angles, jump to a pet detection or export a clip to share.
 
-- Find ONVIF cameras on your network or add an RTSP stream.
-- Group cameras into live monitors and control supported pan, tilt and zoom cameras.
-- Record continuously, on a schedule or when a camera reports an event.
-- Filter detections, protect clips from automatic deletion and export MP4s.
+| | |
+| --- | --- |
+| **Live view** | Discover ONVIF cameras or add RTSP streams. Group cameras into monitors and switch between rooms. |
+| **Recording** | Record continuously, set a weekly schedule or record only when your camera reports an event. |
+| **Playback** | Follow motion, pets, people and vehicles on a shared timeline. Filter events, lock clips or export MP4s. |
 
 ## Installation
 
-**Preview for Debian 13.** The installer is in testing. There’s no published release yet. If you have a preview `.deb` file, use a fresh Debian 13 system with systemd on a trusted private network.
+Use a fresh **Debian 13** system with systemd and internet access for dependencies. Keep the recorder on a trusted private network. The default setup uses unencrypted HTTP.
 
-1. Open a root terminal in the download folder and install the package with `apt install ./couch-pups-nvr-*_all.deb`.
-2. Run `couch-pups-nvr setup` and open the address it displays in your browser.
-3. Run `couch-pups-nvr setup-code` in the same terminal. Enter the code within 15 minutes and create your administrator password.
+1. [Download Couch Pups NVR](https://github.com/kochjoey/couch-pups-nvr/raw/refs/heads/main/downloads/couch-pups-nvr.deb) to the recorder.
+2. Open a root terminal in the download folder and run
 
-The default LAN setup uses unencrypted HTTP. Keep the recorder off the public internet.
+   ```sh
+   apt install ./couch-pups-nvr.deb
+   couch-pups-nvr setup
+   ```
 
-## First recording
+3. Open the address shown in the terminal. Run `couch-pups-nvr setup-code` in the same terminal and enter the code in your browser. Each code expires after 15 minutes.
 
-Choose **Home → Add camera → Find cameras**. Test the stream, then choose a drive under **Admin settings → Storage** and a schedule under **Recording**. Play a completed clip in **Recordings** to check your setup.
+## Your first recording
+
+1. Choose **Home → Add camera → Find cameras** and test your stream.
+2. In **Admin settings**, choose a drive under **Storage** and a schedule under **Recording**.
+3. Once a clip finishes, open **Recordings → Video → Latest** to check playback.
 
 For event-only recording, first check **Recordings → Events** to confirm your camera reports the detections you want.
 
+[Read the illustrated user manual](User-Manual.pdf) for monitor layouts, playback, backups and troubleshooting.
+
 <details>
-<summary>Run the demo, build a package or work from source</summary>
+<summary><strong>Build from source and run tests</strong></summary>
 
-### Try the demo
-
-[Preview the demo timeline](web/guide/review.png)
-
-Use a Linux machine with Python 3.11 or newer, FFmpeg 7 or newer (including ffprobe), libsodium and time zone data. On Debian 13, the runtime packages are `python3 ffmpeg libsodium23 tzdata`. The app uses the Python standard library.
-
-From the project directory, run as an ordinary user.
-
-```sh
-python3 app.py --demo --data ./demo-data
-```
-
-In another terminal, use the same directory and account.
-
-```sh
-python3 app.py --data ./demo-data --setup-code
-```
-
-Open [the local recorder](http://127.0.0.1:8787), enter the one-time code and choose an administrator password. Each code expires after 15 minutes. Run the second command again to replace an expired code. The demo uses generated video. Stop it with Ctrl+C before starting a real recorder on the same port.
-
-### Connect your cameras
-
-Use a separate data directory outside the source tree. Replace the example private network with your camera subnet. Restrict it to individual camera addresses using comma-separated /32 entries if appropriate.
-
-```sh
-export NVR_CAMERA_SUBNETS=192.168.1.0/24
-python3 app.py --data "$HOME/.local/share/couch-pups-nvr"
-```
-
-For the first sign-in, run the following in a second terminal.
-
-```sh
-python3 app.py --data "$HOME/.local/share/couch-pups-nvr" --setup-code
-```
-
-The server listens on loopback by default. For LAN access, set `NVR_BIND` to a specific private server address, `NVR_ALLOW_SUBNETS` to trusted viewer networks, and `NVR_TLS_CERT` and `NVR_TLS_KEY` to the certificate and key paths. Keep these files and the data directory private. Avoid exposing the recorder directly to the internet.
-
-### Development
-
-Run the Python tests from the project root.
+On Debian 13, install Python 3.11 or newer, FFmpeg 7 or newer, libsodium23, tzdata and dpkg. Run these commands in the project folder.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
+python3 packaging/build.py releases
 ```
 
-Browser tests also use Playwright for Python and a Chromium executable specified by `NVR_CHROMIUM`. Run them in an isolated test environment. `tests/capture_manual.py` regenerates the screenshots and PDF using demo feeds.
-
-The [Debian packaging scripts](packaging/) are for testing on a separate Debian 13 system. Build with `python3 packaging/build.py releases`. Keep generated files outside version control.
-
-### Updating
-
-Before upgrading, save an encrypted backup on separate storage and verify it. Back up the private data directory and recording archive separately. An encrypted backup includes only locked clips from the active archive alongside your configuration and optional snapshots.
-
-For a source installation, stop the recorder, update the code to the chosen version, and start it again with the same data directory and network settings. Check camera status and play a new recording. The app does not automatically install updates.
+The build creates a Debian package, a source archive and checksums in `releases/`.
 
 </details>
 
 ## License
 
-The original Couch Pups NVR code and documentation are available under the [GNU General Public License, version 3 only](LICENSE) (SPDX identifier `GPL-3.0-only`). Distributed without warranty. Bundled third-party software retains its own [notices and licenses](THIRD_PARTY.md).
+Couch Pups NVR is licensed under [GNU GPL version 3 only](LICENSE). See [third-party notices](THIRD_PARTY.md) for bundled libraries.
