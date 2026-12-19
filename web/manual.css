@@ -99,6 +99,8 @@ main img{display:block;max-width:100%;height:auto;border-radius:10px}
 main :is(h1,h2)[tabindex="-1"]:focus{outline:none}
 #recoveryTool{font-weight:650}
 @media print{
+ #notifications img.compact{max-height:160px}
+ #notifications h2{margin-top:12px}
  #backups .medium{max-height:224px}
  #admin h2,#monitors h2,#review h2{margin-top:13px}
  #events figure,#monitors figure{float:right;margin:0 0 12px 22px}

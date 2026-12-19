@@ -661,7 +661,7 @@ function decodeHash(){
     if(h==='monitors')return ['monitors',''];
     if(/^manual(\/[\w-]+)?$/.test(h))return ['manual',''];
     if(h==='admin/schedules')return ['admin/recording',''];
-    if(/^settings(\/(viewing|live|quality|monitors))?$/.test(h)||h==='recordings'||/^admin\/(users|cameras|monitors|storage|alerts|activity|backups|recording|diagnostics)$/.test(h))return [h,''];
+    if(/^settings(\/(viewing|live|quality|monitors))?$/.test(h)||h==='recordings'||/^admin\/(users|cameras|monitors|storage|alerts|activity|backups|updates|recording|diagnostics)$/.test(h))return [h,''];
     if(h.startsWith('monitor='))return ['live',h.slice(8)];
     if(h.startsWith('room='))return ['live',monitors().find(m=>m.name===h.slice(5))?.id||''];
   }catch{}
@@ -2888,7 +2888,8 @@ function settings(){
     ['alerts','Notifications','bell',()=>eventPanel(true)],
     ['activity','Activity','pulse',()=>eventPanel(false)],
     ['diagnostics','Report Logs','settings',diagnosticsPanel],
-    ['backups','Backups','preset',backupsPanel]
+    ['backups','Backups','preset',backupsPanel],
+    ['updates','App updates','download',updatesPanel]
   ]:[
     ...(state.account?[['','My account','people',()=>accountPanel()]]:[]),
     ['viewing','Viewing preferences','settings',personalOptions],

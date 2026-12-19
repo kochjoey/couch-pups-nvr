@@ -1,0 +1,13 @@
+[Unit]
+Description=Couch Pups NVR update requests
+
+[Socket]
+ListenStream=/run/couch-pups-update.sock
+SocketGroup=couch-nvr
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

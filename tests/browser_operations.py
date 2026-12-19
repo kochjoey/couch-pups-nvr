@@ -162,7 +162,7 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
         expect(p.locator('.homeStack')).to_be_visible()
         profile_action(p,'Admin settings')
         expect(p.locator('nav[aria-label=Administration]')).to_be_visible()
-        assert p.locator('nav[aria-label=Administration] button').all_text_contents()[-3:]==['Activity','Report Logs','Backups']
+        assert p.locator('nav[aria-label=Administration] button').all_text_contents()[-4:]==['Activity','Report Logs','Backups','App updates']
         click('Report Logs')
         expect(p.locator('#browserDiagnostics')).to_be_visible()
         expect(p.locator('#healthReport')).to_have_count(0)

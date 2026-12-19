@@ -1819,3 +1819,6 @@ body:not(.view-idle) .card .liveLabels[data-corner=bottom-left]{opacity:0}
  .reportBody{grid-template-columns:minmax(0,1fr);gap:2px}
  .reportBody>span:not(:first-child){margin-top:8px}
 }
+.updateDetails:not(:empty){display:grid;gap:12px;background:#11161e;padding:16px;border:1px solid var(--line);border-radius:10px}
+.updateDetails:empty{display:none}
+.updateDetails label{margin:0;max-width:360px}

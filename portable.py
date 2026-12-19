@@ -27,7 +27,7 @@ class Transfers:
         self.pending={}
         self.retry=0
 
-    def authorize(self,owner,identity,data):
+    def verify_current(self,owner,identity,data):
         with self.lock:
             current=data.get('current')
             if time.monotonic()<self.retry: raise BackupError('Wait a few seconds before retrying.')
@@ -35,6 +35,10 @@ class Transfers:
                     or not hmac.compare_digest(identity[1],verifier(owner[0],current))):
                 self.retry=time.monotonic()+3
                 raise BackupError('Check your current password.')
+
+    def authorize(self,owner,identity,data):
+        self.verify_current(owner,identity,data)
+        current=data.get('current')
         password=data.get('password')
         if not isinstance(password,str) or not 12<=len(password.strip())<=256 or len(password)>256:
             raise BackupError('Use 12–256 characters for the backup passphrase.')

@@ -171,14 +171,18 @@ function initAlertLink(){
       clearAll.dataset.through=inbox[0]?.id||0;
       clearAll.hidden=!inbox.length;clearAll.disabled=false;
       for(const item of inbox.slice(0,limit)){
-        const row=button('',()=>openHistory(item.id),'notificationRow newNotice');
+        const update=item.key.startsWith('update/');
+        const row=button('',()=>{
+          if(update){toggle(false);navTo('admin/updates','');}
+          else openHistory(item.id);
+        },'notificationRow newNotice');
         const detection=item.key.startsWith('detection/');
         const login=item.key.startsWith('signin/');
         const diagnostic=item.key.startsWith('diagnostic/');
         const title=noticeText(item);
-        row.append(el('strong',title),el('small',detection?'Camera event · '+localStamp(item.opened):diagnostic?'Report Logs · '+localStamp(item.closed):(login?'Sign-in activity':item.closed?'Started':'Active')+' · '+localStamp(item.opened)));
+        row.append(el('strong',title),el('small',update?'Review update · '+localStamp(item.opened):detection?'Camera event · '+localStamp(item.opened):diagnostic?'Report Logs · '+localStamp(item.closed):(login?'Sign-in activity':item.closed?'Started':'Active')+' · '+localStamp(item.opened)));
         if(title!==item.message)row.append(el('small','Live video may be a few seconds behind. Recording is independent.'));
-        if(!detection&&!diagnostic&&!login&&item.closed)row.append(el('small','Resolved · '+localStamp(item.closed),'resolvedAt'));
+        if(!update&&!detection&&!diagnostic&&!login&&item.closed)row.append(el('small','Resolved · '+localStamp(item.closed),'resolvedAt'));
         const clear=dockButton('close','Clear notification · '+title,async()=>{
           clear.disabled=true;
           try{
@@ -268,6 +272,11 @@ function eventPanel(alerts){
         el('small',localStamp(r.opened)+(r.closed?' – '+localStamp(r.closed):''))),
         el('span',r.closed?(r.seen?'Resolved':'Resolved · New'):'Active',r.closed?'cleared':'warning')):
         div('eventRow',div('',el('strong',r.action),el('small',r.actor+' · '+r.peer)),el('small',localStamp(r.at)));
+      if(alerts&&r.key.startsWith('update/')){
+        line.querySelector('small').textContent=localStamp(r.opened);
+        line.lastChild.replaceWith(div('incidentActions',el('span',r.seen?'Reviewed':'New',r.seen?'cleared':'warning'),
+          button('App updates',()=>navTo('admin/updates',''),'ghost')));
+      }
       if(alerts&&r.key.startsWith('diagnostic/')){
         line.lastChild.replaceWith(div('incidentActions',el('span',r.seen?'Reviewed':'New',r.seen?'cleared':'warning'),
           button('View report',()=>{
@@ -912,4 +921,59 @@ function detectionEditor(c){
     div('formActions',button('Cancel',()=>dialog.close(),'ghost'),save));
   dialog.append(div('dialogHead',el('h2','Camera events'),dockButton('close','Close',()=>dialog.close())),body);
   dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+}
+
+function updatesPanel(){
+  const heading=el('strong','Loading version…'),stamp=el('small');
+  const check=button('Check for updates',()=>load({action:'check'}),'primary');
+  const result=el('small');result.setAttribute('role','status');
+  const daily=checkSetting('Check daily and notify administrators',true,on=>load({action:'schedule',daily:on}));
+  const details=div('updateDetails');
+  const panel=settingsPanel('App updates',div('coverage',div('',heading,stamp),check),daily,result,details);
+  check.disabled=true;daily.hidden=true;
+  let timer;
+  async function load(body){
+    clearTimeout(timer);
+    check.disabled=true;daily.querySelector('input').disabled=true;
+    if(body){details.replaceChildren();result.textContent=body.action==='install'?'Preparing update…':'Working…';}
+    try{
+      const info=await api('/api/updates',body);
+      if(!panel.isConnected)return;
+      heading.textContent='Installed '+info.version;
+      const mode=info.mode==='pilot'?'Pilot':info.mode==='package'?'Debian package':'Source';
+      stamp.textContent=mode+(info.checked?' · Last check '+localStamp(info.checked):' · No checks yet');
+      check.disabled=!!info.busy||info.mode==='source';
+      daily.hidden=info.mode==='source';
+      const box=daily.querySelector('input');
+      box.disabled=!!info.busy;box.checked=info.daily;
+      details.replaceChildren();
+      result.classList.toggle('error',!!info.error&&!info.busy);
+      if(info.busy){
+        result.textContent=info.busy==='install'?'Installing update… Sign in again after the recorder restarts.':'Checking GitHub…';
+        timer=setTimeout(()=>{if(panel.isConnected)load();},1800);
+      }else if(info.mode==='source'){
+        result.textContent='Install the Debian package to enable app updates.';
+      }else{
+        check.textContent='Check for updates';check.onclick=()=>load({action:'check'});
+        result.textContent=info.error||(info.available?'Verified update available.':info.checked?'You’re up to date.':'Updates install only when you approve them.');
+        if(info.available){
+          const current=el('input'),label=el('label','Current admin password');
+          current.type='password';current.autocomplete='current-password';label.append(current);
+          const install=button('Install update',async()=>{
+            if(!current.value){current.focus();return;}
+            if(!await confirmAction('The recorder will save a configuration backup and restart. Recording will have a gap and everyone will be signed out.','Install '+info.available+'?','Install and restart'))return;
+            const password=current.value;current.value='';
+            load({action:'install',version:info.available,confirm:true,current:password});
+          },'primary');
+          details.append(el('strong','Version '+info.available),
+            el('small','Installing interrupts recording and signs everyone out. Choose a quiet time.'),label,
+            div('backupActions',install,button('Backups',()=>navTo('admin/backups',''),'ghost')));
+        }
+      }
+    }catch(e){
+      result.textContent=e.message;result.classList.add('error');
+      check.disabled=false;check.textContent='Refresh status';check.onclick=()=>load();
+    }
+  }
+  load();return panel;
 }

@@ -41,10 +41,16 @@ For event-only recording, first check **Recordings → Events** to confirm your 
 
 [Read the illustrated user manual](User-Manual.pdf) for monitor layouts, playback, backups and troubleshooting.
 
+## App updates
+
+The recorder checks for signed updates daily and notifies administrators through the bell. No GitHub account or setup is needed. Open **Admin settings → App updates** to check now, pause daily checks or install an update.
+
+Installation saves a configuration backup, restarts the recorder and signs everyone out. Expect a short recording gap. Sign back in and check **Recording**.
+
 <details>
 <summary><strong>Build from source and run tests</strong></summary>
 
-On Debian 13, install Python 3.11 or newer, FFmpeg 7 or newer, libsodium23, tzdata and dpkg. Run these commands in the project folder.
+On Debian 13, install Python 3.11 or newer, FFmpeg 7 or newer, libsodium23, tzdata, OpenSSL and dpkg. Run these commands in the project folder.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
@@ -52,6 +58,22 @@ python3 packaging/build.py releases
 ```
 
 The build creates a Debian package, a source archive and checksums in `releases/`.
+
+</details>
+
+<details>
+<summary><strong>Prepare a signed update</strong></summary>
+
+For maintainers, increase `VERSION` in `updater.py`, test the build and sign it with the project's Ed25519 key. Keep that key outside the repository and installation. The build checks the signature against the embedded public key. Publish both download files together with the matching source on main.
+
+```sh
+python3 packaging/build.py releases --sign-key /private/path/release.key
+(cd releases && sha256sum --check SHA256SUMS)
+cp "releases/couch-pups-nvr-$(python3 -c 'import updater; print(updater.VERSION)')_all.deb" downloads/couch-pups-nvr.deb
+cp releases/update.json downloads/update.json
+```
+
+Unsigned development builds do not provide an update feed. Keep the original installer and the previous version available for recovery.
 
 </details>
 

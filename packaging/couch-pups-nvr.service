@@ -15,6 +15,7 @@ EnvironmentFile=/etc/couch-pups-nvr/network.conf
 Environment=NVR_DATA=/var/lib/couch-pups-nvr/state
 Environment=NVR_LEGACY_PASSWORD_FILE=/var/lib/couch-pups-nvr/admin-password
 Environment=NVR_LAN_HTTP=1
+Environment=NVR_UPDATE_MODE=package
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStartPre=/usr/bin/python3 -I /usr/lib/couch-pups-nvr/initialize.py
 ExecStart=/usr/bin/python3 -B /usr/lib/couch-pups-nvr/app.py

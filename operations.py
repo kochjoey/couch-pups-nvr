@@ -291,6 +291,24 @@ class Events:
             if not self._run(mark): raise SettingsError('Could not update alert history.')
             self._refresh()
 
+    def update_notice(self,version):
+        """One shared notification per version, even after Clear all or a restart."""
+        def save(db):
+            db.execute("CREATE TABLE IF NOT EXISTS update_notice(version TEXT)")
+            if version and db.execute("SELECT 1 FROM update_notice WHERE version=?",(version,)).fetchone():
+                return False
+            changed=db.execute("UPDATE alerts SET seen=1 WHERE key LIKE 'update/%' AND seen=0").rowcount
+            if version:
+                db.execute("DELETE FROM update_notice")
+                db.execute("INSERT INTO update_notice VALUES(?)",(version,))
+                stamp=int(time.time())
+                db.execute("INSERT INTO alerts(key,message,opened,closed) VALUES(?,?,?,?)",
+                           ('update/'+version,'Couch Pups NVR '+version+' is available',stamp,stamp))
+            self._trim(db)
+            return changed or bool(version)
+        with self.lock:
+            if self._run(save): self._refresh()
+
     def detect(self,camera,kind,stamp,notify):
         def save(db):
             cid=camera['id']

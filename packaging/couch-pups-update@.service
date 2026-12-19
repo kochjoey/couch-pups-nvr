@@ -1,0 +1,11 @@
+[Unit]
+Description=Verify a Couch Pups NVR update
+
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/lib/couch-pups-nvr/updater.py serve
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+Environment=DEBIAN_FRONTEND=noninteractive
+PrivateTmp=yes
+LimitCORE=0

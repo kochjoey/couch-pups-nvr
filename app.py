@@ -14,6 +14,7 @@ import detection
 import archive_store
 import operations
 import portable
+import updates
 
 BASE=Path(__file__).resolve().parent
 WEB=BASE/'web'
@@ -34,7 +35,7 @@ def request_failure(exc,method,path):
         tb=tb.tb_next
     route=path.split('?',1)[0].split('/')
     endpoints={'status','cameras','camera-streams','test-stream','discover','storage','monitors',
-               'recordings','snapshots','timeline','detections','users','backups','portable',
+               'recordings','snapshots','timeline','detections','users','backups','portable','updates',
                'diagnostics','alerts','clip-locks','profile','activity','order','export'}
     action='/api/'+route[2] if len(route)>2 and route[1]=='api' and route[2] in endpoints else 'request'
     detail=method+' '+action
@@ -1019,6 +1020,20 @@ class App(BaseHTTPRequestHandler):
             else: return forbidden()
             if rows is None: return self.json(503,{'error':'Diagnostics storage unavailable.'})
             return self.json(200,{'items':rows})
+        if path=='/api/updates':
+            if not admin or not getattr(self,'token',None): return forbidden()
+            if self.command!='POST': return self.json(200,s.updates.status())
+            data=self.body()
+            action=data.get('action')
+            try:
+                if action=='install':
+                    if data.get('confirm') is not True: raise InputError('Confirm the interruption first.')
+                    s.transfers.verify_current((self.username,self.token),self.identity,data)
+                s.updates.start(action,data.get('version'),data.get('daily'))
+            except (portable.BackupError,updates.UpdateError) as exc: raise InputError(str(exc)) from None
+            self.audit={'check':'Requested a GitHub update check','schedule':'Changed daily update checks',
+                        'install':'Requested app update to '+str(data.get('version'))}[action]
+            return self.json(202,s.updates.status())
         if path=='/api/portable' or path.startswith('/api/portable/'):
             if not admin or not getattr(self,'token',None): return forbidden()
             try: return self.portable(path)
@@ -1631,6 +1646,7 @@ def main():
             p.error('Use a private admin password file owned by the recorder.')
     srv.accounts=Accounts(srv.state.root,pw,managed)
     srv.sessions=Sessions(srv.accounts)
+    updates.setup(srv.state)
     if not a.demo: srv.state.media.link_thread.start()
     if lan_http: srv.digest=Digest(pw,srv.accounts)
     def shutdown(*args): threading.Thread(target=srv.shutdown,daemon=True).start()

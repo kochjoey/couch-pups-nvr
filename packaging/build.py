@@ -1,6 +1,8 @@
 """Build an installable Debian package, a clean source archive and an optional offline kit."""
 import argparse
 import hashlib
+import json
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,13 +11,15 @@ import tempfile
 HERE=Path(__file__).resolve().parent
 BASE=HERE.parent
 NAME='couch-pups-nvr'
-VERSION='2026.12.18-1'
+UPDATER=runpy.run_path(str(BASE/'updater.py'))
+VERSION=UPDATER['VERSION']
 STEM=NAME+'-'+VERSION
-CODE='app.py accounts.py archive_store.py clip_timing.py discovery.py detection.py fragments.py lan_http.py media.py onvif.py operations.py portable.py recovery.py video_export.py'.split()
+CODE='app.py updater.py updates.py accounts.py archive_store.py clip_timing.py discovery.py detection.py fragments.py lan_http.py media.py onvif.py operations.py portable.py recovery.py video_export.py'.split()
 WEB='app.css app.js diagnostics.js direct.js favicon.svg forms.js hls-LICENSE.txt hls.min.js index.html login.html login.js nacl-fast.min.js playback.js settings.js tweetnacl-LICENSE.txt'.split()
 WEB+=['manual.html','manual.css','manual.js']+['guide/'+f.name for f in sorted((BASE/'web/guide').glob('*.png'))]
 SCRIPTS='preinst postinst prerm postrm'.split()
-EXTRA='build.py couch-pups-nvr couch-pups-nvr.service initialize.py install.sh network.conf README.md'.split()+SCRIPTS
+UNITS=['couch-pups-update.socket','couch-pups-update@.service']
+EXTRA=UNITS+'build.py couch-pups-nvr couch-pups-nvr.service initialize.py install.sh network.conf README.md'.split()+SCRIPTS
 
 
 def copy(src,dest,mode=0o644):
@@ -38,7 +42,7 @@ def archive(folder,out):
                     '-czf',out,'-C',folder.parent,folder.name],check=True)
 
 
-def build(tmp,out,offline):
+def build(tmp,out,offline,sign_key=None):
     pkg=tmp/'pkg'
     src=tmp/(STEM+'-source')
     lib=pkg/'usr/lib'/NAME
@@ -57,6 +61,7 @@ def build(tmp,out,offline):
     copy(HERE/'initialize.py',lib/'initialize.py')
     copy(HERE/NAME,pkg/'usr/bin'/NAME,0o755)
     copy(HERE/(NAME+'.service'),pkg/'usr/lib/systemd/system'/(NAME+'.service'))
+    for unit in UNITS: copy(HERE/unit,pkg/'usr/lib/systemd/system'/unit)
     copy(HERE/'README.md',pkg/'usr/share/doc'/NAME/'README.md')
     copy(HERE/'network.conf',pkg/'etc'/NAME/'network.conf')
     control=pkg/'DEBIAN'
@@ -68,7 +73,7 @@ Architecture: all
 Maintainer: Couch Pups NVR <admin@localhost.invalid>
 Section: video
 Priority: optional
-Depends: python3 (>= 3.11), ffmpeg (>= 7), libsodium23, tzdata, passwd, systemd, hostname, util-linux
+Depends: python3 (>= 3.11), ffmpeg (>= 7), libsodium23, tzdata, passwd, systemd, hostname, util-linux, ca-certificates, openssl, apt
 Description: Local camera monitor and network video recorder
  Browser-based live monitoring, camera control, recording and playback.
 """)
@@ -97,6 +102,19 @@ Description: Local camera monitor and network video recorder
         sums(kit,[p for p in kit.rglob('*') if p.is_file()])
         outputs.append(out/(kit.name+'.tar.gz'))
         archive(kit,outputs[-1])
+    (out/'update.json').unlink(missing_ok=True)
+    if sign_key:
+        sha=digest(deb)
+        message=tmp/'message'
+        message.write_text(f'{NAME}\n{VERSION}\n{sha}\n')
+        signature=subprocess.check_output(['openssl','pkeyutl','-sign','-rawin','-inkey',sign_key,'-in',message])
+        if len(signature)!=64: raise ValueError('Use an Ed25519 signing key.')
+        metadata=json.dumps(dict(version=VERSION,sha256=sha,signature=signature.hex()))+'\n'
+        # A wrong release key must never produce an unusable update feed.
+        UPDATER['manifest'](metadata,tmp)
+        info=out/'update.json'
+        info.write_text(metadata)
+        outputs.append(info)
     sums(out,outputs)
 
 
@@ -104,7 +122,8 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path)
     parser.add_argument('--offline',type=Path,help='Directory with urls and verified debs/')
+    parser.add_argument('--sign-key',type=Path,help='Offline Ed25519 key for a signed GitHub update')
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        build(Path(tmp),args.output.resolve(),args.offline)
+        build(Path(tmp),args.output.resolve(),args.offline,args.sign_key)
