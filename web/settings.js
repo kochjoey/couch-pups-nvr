@@ -923,39 +923,133 @@ function detectionEditor(c){
   dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
 }
 
+// The recorder restarts during installation. Only retry status reads, never the install request.
+let updateDialog=null;
+function showUpdateProgress(){
+  if(updateDialog)return;
+  const modal=el('dialog',undefined,'updateProgress');
+  const title=el('h2','Installing update…'),message=el('p','The recorder will restart. Sign-in will open when it’s ready.');
+  title.id='updateProgressTitle';
+  modal.setAttribute('aria-labelledby',title.id);
+  const status=div('',title,message);
+  status.setAttribute('role','status');
+  const progress=el('progress');
+  progress.setAttribute('aria-label','Update in progress');
+  modal.append($('.identity .brand').cloneNode(true),status,progress);
+  modal.oncancel=e=>e.preventDefault();
+  document.body.append(modal);
+  updateDialog=modal;
+  modal.showModal();
+}
+function closeUpdateProgress(){
+  updateDialog.close();updateDialog.remove();updateDialog=null;
+}
+async function waitForRecorder(){
+  const modal=updateDialog;
+  const title=modal.querySelector('h2'),message=modal.querySelector('p');
+  const start=Date.now();
+  let reconnecting=false;
+  while(modal===updateDialog){
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),5000);
+    let response,info;
+    try{
+      response=await fetch('/api/updates',{cache:'no-store',signal:controller.signal});
+      if(response.status===401){
+        location.replace('/login');
+        return;
+      }
+      if(response.ok)info=await response.json();
+    }catch{
+      // The socket can close before the last response or stay down during startup.
+    }finally{clearTimeout(timeout);}
+    if(info&&info.busy!=='install'){
+      if(!info.error)info.error='Installation couldn’t be confirmed. Check the installed version before retrying.';
+      return info;
+    }
+    if(response?.status===403)throw Error('Administrator access is required.');
+    if(!info&&!reconnecting&&!modal.querySelector('a')){
+      reconnecting=true;
+      title.textContent='Reconnecting to the recorder…';
+      message.textContent='This can take a moment during a restart. Sign-in will open automatically.';
+    }
+    if(Date.now()-start>90000&&!modal.querySelector('a')){
+      title.textContent='Still waiting for the recorder';
+      message.textContent='Check the recorder and network connection. We’ll keep trying to reconnect.';
+      const link=el('a','Open sign-in','action');link.href='/login';modal.append(link);
+    }
+  }
+}
+
 function updatesPanel(){
   const heading=el('strong','Loading version…'),stamp=el('small');
   const check=button('Check for updates',()=>load({action:'check'}),'primary');
   const result=el('small');result.setAttribute('role','status');
   const daily=checkSetting('Check daily and notify administrators',true,on=>load({action:'schedule',daily:on}));
   const details=div('updateDetails');
-  const panel=settingsPanel('App updates',div('coverage',div('',heading,stamp),check),daily,result,details);
-  check.disabled=true;daily.hidden=true;
+  const file=el('input');file.type='file';file.accept='.cpupdate';file.hidden=true;
+  const upload=button('Upload update',()=>file.click(),'ghost');
+  file.onchange=()=>{
+    const selected=file.files[0];file.value='';
+    if(selected)load(selected);
+  };
+  const help=el('small','Offline recorder? Choose the signed .cpupdate file from the GitHub README. You can review it before installing.');
+  const actions=div('backupActions',check,upload,file);
+  const panel=settingsPanel('App updates',div('coverage',div('',heading,stamp),actions),daily,result,details,help);
+  check.disabled=upload.disabled=true;daily.hidden=true;
   let timer;
   async function load(body){
+    if(updateDialog)return;
     clearTimeout(timer);
-    check.disabled=true;daily.querySelector('input').disabled=true;
-    if(body){details.replaceChildren();result.textContent=body.action==='install'?'Preparing update…':'Working…';}
+    check.disabled=upload.disabled=true;daily.querySelector('input').disabled=true;
+    const uploading=body instanceof File;
+    if(body){
+      details.replaceChildren();result.classList.remove('error');
+      result.textContent=uploading?'Verifying the update file…':body.action==='install'?'Preparing update…':'Working…';
+    }
     try{
-      const info=await api('/api/updates',body);
+      const installing=body?.action==='install';
+      if(installing)showUpdateProgress();
+      let info;
+      try{
+        if(uploading){
+          if(!body.size||body.size>32*1024*1024+4096)throw Error('Choose a .cpupdate file up to 32 MiB.');
+          const response=await fetch('/api/updates/upload',{method:'POST',body,
+            headers:{'Content-Type':'application/octet-stream','X-NVR-Request':'1'}});
+          if(response.status===401){location.replace('/login');return;}
+          const preview=await response.json();
+          if(!response.ok)throw Error(preview.error||'The update could not be verified.');
+          info={...await api('/api/updates'),...preview,error:''};
+        }else info=await api('/api/updates',body);
+      }catch(e){
+        // A restart may interrupt the acknowledgement. Ask for status before reporting a failure.
+        if(!installing||!(e instanceof TypeError||e instanceof SyntaxError))throw e;
+      }
+      if(!info||info.busy==='install'){
+        showUpdateProgress();
+        info=await waitForRecorder();
+        if(!info)return;
+      }
+      if(updateDialog)closeUpdateProgress();
       if(!panel.isConnected)return;
       heading.textContent='Installed '+info.version;
       const mode=info.mode==='pilot'?'Pilot':info.mode==='package'?'Debian package':'Source';
       stamp.textContent=mode+(info.checked?' · Last check '+localStamp(info.checked):' · No checks yet');
-      check.disabled=!!info.busy||info.mode==='source';
-      daily.hidden=info.mode==='source';
+      check.disabled=upload.disabled=!!info.busy||info.mode==='source';
+      daily.hidden=upload.hidden=help.hidden=info.mode==='source';
       const box=daily.querySelector('input');
-      box.disabled=!!info.busy;box.checked=info.daily;
+      box.disabled=!!info.busy||!!info.upload;box.checked=info.daily;
       details.replaceChildren();
       result.classList.toggle('error',!!info.error&&!info.busy);
       if(info.busy){
-        result.textContent=info.busy==='install'?'Installing update… Sign in again after the recorder restarts.':'Checking GitHub…';
+        result.textContent=info.busy==='upload'?'Verifying the update file…':'Checking GitHub…';
         timer=setTimeout(()=>{if(panel.isConnected)load();},1800);
       }else if(info.mode==='source'){
         result.textContent='Install the Debian package to enable app updates.';
       }else{
         check.textContent='Check for updates';check.onclick=()=>load({action:'check'});
-        result.textContent=info.error||(info.available?'Verified update available.':info.checked?'You’re up to date.':'Updates install only when you approve them.');
+        result.textContent=info.upload?'File verified. Confirm installation within 15 minutes.':info.error||(info.available?'Verified update available.':info.checked?'You’re up to date.':'Updates install only when you approve them.');
         if(info.available){
           const current=el('input'),label=el('label','Current admin password');
           current.type='password';current.autocomplete='current-password';label.append(current);
@@ -963,16 +1057,20 @@ function updatesPanel(){
             if(!current.value){current.focus();return;}
             if(!await confirmAction('The recorder will save a configuration backup and restart. Recording will have a gap and everyone will be signed out.','Install '+info.available+'?','Install and restart'))return;
             const password=current.value;current.value='';
-            load({action:'install',version:info.available,confirm:true,current:password});
+            load({action:'install',version:info.available,confirm:true,current:password,upload:info.upload});
           },'primary');
-          details.append(el('strong','Version '+info.available),
+          const review=div('backupActions',install,button('Backups',()=>navTo('admin/backups',''),'ghost'));
+          if(info.upload)review.append(button('Cancel upload',()=>load({action:'discard',upload:info.upload}),'ghost'));
+          details.append(el('strong',(info.upload?'Uploaded version ':'Version ')+info.available),
             el('small','Installing interrupts recording and signs everyone out. Choose a quiet time.'),label,
-            div('backupActions',install,button('Backups',()=>navTo('admin/backups',''),'ghost')));
+            review);
         }
       }
     }catch(e){
+      if(updateDialog)closeUpdateProgress();
       result.textContent=e.message;result.classList.add('error');
-      check.disabled=false;check.textContent='Refresh status';check.onclick=()=>load();
+      check.disabled=upload.disabled=false;daily.querySelector('input').disabled=false;
+      check.textContent='Refresh status';check.onclick=()=>load();
     }
   }
   load();return panel;

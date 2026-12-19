@@ -2,12 +2,15 @@
 import json
 import os
 import socket
+import secrets
+import tempfile
+from pathlib import Path
 import threading
 import time
 
 from accounts import private_replace
 import updater
-from updater import UpdateError, VERSION
+from updater import UpdateError, VERSION, MAX_UPLOAD
 
 
 def packaged(request):
@@ -15,7 +18,10 @@ def packaged(request):
         conn.settimeout(120)
         try: conn.connect(updater.SOCKET)
         except OSError: raise UpdateError('Update service unavailable. Check the recorder.') from None
-        conn.sendall(request.encode('ascii')+b'\n')
+        if isinstance(request,bytes):
+            conn.sendall(f'upload {len(request)}\n'.encode('ascii'))
+            conn.sendall(request)
+        else: conn.sendall(request.encode('ascii')+b'\n')
         with conn.makefile('rb') as stream: result=json.loads(stream.readline(2048))
     if 'error' in result: raise UpdateError(result['error'])
     return result
@@ -27,6 +33,7 @@ class Updates:
         self.path=state.root/'updates.json'
         self.lock=threading.Lock()
         self.busy=''
+        self.staged=self.expiry=None
         try: self.cache=json.loads(self.path.read_text())
         except (OSError,ValueError,RecursionError): self.cache={}
         if not isinstance(self.cache,dict) or type(self.cache.get('checked',0)) is not int:
@@ -48,7 +55,39 @@ class Updates:
             result.update(mode=self.mode,busy=self.busy)
         return result
 
-    def start(self,action,version=None,daily=None,*,scheduled=False):
+    def _clear_upload(self):
+        # Called under the lock on cancellation, replacement, expiry or installation.
+        if self.expiry: self.expiry.cancel()
+        self.staged=self.expiry=None
+
+    def expire(self,ticket):
+        with self.lock:
+            if self.staged and self.staged[0]==ticket: self._clear_upload()
+
+    def upload(self,owner,stream,size):
+        if not 0<size<=MAX_UPLOAD: raise UpdateError('Invalid update file size.')
+        with self.lock:
+            if not self.call: raise UpdateError('This installation does not support updates.')
+            if self.busy: raise UpdateError('Another update is running.')
+            self.busy='upload'
+        try:
+            data=stream.read(size)
+            if len(data)!=size: raise UpdateError('Incomplete update file.')
+            with tempfile.TemporaryDirectory() as folder:
+                version,_=updater.verify_upload(data,Path(folder))
+            # Keep just one verified upload in memory, scoped to the uploading session.
+            ticket=secrets.token_hex(24)
+            with self.lock:
+                self._clear_upload()
+                self.staged=(ticket,owner,version,time.monotonic()+900,data)
+                self.expiry=threading.Timer(900,self.expire,args=(ticket,))
+                self.expiry.daemon=True
+                self.expiry.start()
+            return dict(available=version,upload=ticket)
+        finally:
+            with self.lock: self.busy=''
+
+    def start(self,action,version=None,daily=None,*,scheduled=False,upload=None):
         with self.lock:
             if not self.call: raise UpdateError('This installation does not support updates.')
             if scheduled and not self.cache['daily']: return
@@ -57,11 +96,22 @@ class Updates:
                 self.cache['daily']=daily
                 self.save()
                 return
+            if action=='discard' and upload is not None:
+                if self.staged and self.staged[:2]==upload: self._clear_upload()
+                return
             if action=='install':
-                if not version or version!=self.cache.get('available') or not self.cache.get('digest'):
-                    raise UpdateError('Check for updates again.')
-                request=f"install {version} {self.cache['digest']}"
+                if upload is not None:
+                    ticket,owner=upload
+                    if (not self.staged or self.staged[:3]!=(ticket,owner,version)
+                            or time.monotonic()>=self.staged[3]):
+                        raise UpdateError('Upload expired or replaced. Select the file again.')
+                    request=self.staged[4]
+                else:
+                    if not version or version!=self.cache.get('available') or not self.cache.get('digest'):
+                        raise UpdateError('Check for updates again.')
+                    request=f"install {version} {self.cache['digest']}"
                 self.state.backups(dict(action='create',label='Before update to '+version))
+                self._clear_upload()
                 self.cache['installing']=version
                 self.save()
             elif action=='check': request=action

@@ -103,9 +103,9 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
         assert viewer.evaluate("()=>fetch('/api/portable',{method:'POST'}).then(r=>r.status)")==403
         expect(viewer.locator('.camerasPanel')).not_to_be_visible()
         expect(viewer.get_by_role('button',name='Add user')).to_have_count(0)
-        for route in ('/api/updates','/api/backups','/api/activity','/api/alerts','/api/users','/api/recordings','/api/detections','/api/timeline','/api/storage','/api/snapshots'):
+        for route in ('/api/updates/upload','/api/updates','/api/backups','/api/activity','/api/alerts','/api/users','/api/recordings','/api/detections','/api/timeline','/api/storage','/api/snapshots'):
             assert viewer.evaluate('path=>fetch(path).then(r=>r.status)',route)==403
-        for route in ('/api/updates','/api/backups','/api/alerts','/api/exports/0000000000000000','/api/users','/api/cameras','/api/monitors','/api/storage','/api/discover','/api/order','/api/snapshots/0000000000000000','/api/cameras/0000000000000000/ptz'):
+        for route in ('/api/updates/upload','/api/updates','/api/backups','/api/alerts','/api/exports/0000000000000000','/api/users','/api/cameras','/api/monitors','/api/storage','/api/discover','/api/order','/api/snapshots/0000000000000000','/api/cameras/0000000000000000/ptz'):
             assert viewer.evaluate("path=>fetch(path,{method:'POST'}).then(r=>r.status)",route)==403
         viewer.get_by_role('button',name='Home',exact=True).click()
         expect(viewer.locator('.standby img')).to_have_count(2)

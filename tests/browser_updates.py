@@ -1,5 +1,7 @@
 """Real login, update API and notification flow with an in-process dummy helper."""
 import os
+import hashlib
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -12,10 +14,18 @@ from protocol_integration import BASE,cleanup,unused_port
 from signin import sign_in,profile_action
 
 fixture="""
-import app, updates, updater
+import app, updates, updater, time, sys
+from pathlib import Path
+root=Path(sys.argv[sys.argv.index('--data')+1])
+updater.PUBLIC_KEY=(root/'test.pub').read_text()
 def helper(command):
+    if isinstance(command,bytes):
+        assert command==(root/'update.cpupdate').read_bytes()
+        raise updater.UpdateError('Simulated offline installation stopped.')
     if command=='check': return dict(available='2099.02.01-1',digest='a'*64)
     assert command=='install 2099.02.01-1 '+'a'*64
+    if (root/'restart').exists():
+        time.sleep(45)
     raise updater.UpdateError('Simulated installation stopped.')
 updates.packaged=helper
 app.main()
@@ -24,6 +34,22 @@ port=unused_port()
 password='update-owner-fixture'
 url=f'http://127.0.0.1:{port}'
 with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
+    # Sign an isolated, non-executable dummy package for the upload flow.
+    root=Path(d)
+    control=root/'package/DEBIAN'
+    control.mkdir(parents=True)
+    version='2099.02.02-1'
+    (control/'control').write_text('Package: couch-pups-nvr\nArchitecture: all\nVersion: '+version+
+                                  '\nMaintainer: Fixture <admin@example.invalid>\nDescription: Test\n')
+    subprocess.run(['dpkg-deb','--root-owner-group','-b',root/'package',root/'test.deb'],check=True)
+    package=(root/'test.deb').read_bytes()
+    sha=hashlib.sha256(package).hexdigest()
+    (root/'message').write_text(f'couch-pups-nvr\n{version}\n{sha}\n')
+    subprocess.run(['openssl','genpkey','-algorithm','ED25519','-out',root/'test.key'],check=True)
+    subprocess.run(['openssl','pkey','-in',root/'test.key','-pubout','-out',root/'test.pub'],check=True)
+    signature=subprocess.check_output(['openssl','pkeyutl','-sign','-rawin','-in',root/'message','-inkey',root/'test.key'])
+    bundle=json.dumps(dict(version=version,sha256=sha,signature=signature.hex())).encode()+b'\n'+package
+    (root/'update.cpupdate').write_bytes(bundle)
     env={k:v for k,v in os.environ.items() if not k.startswith('NVR_')}
     proc=subprocess.Popen([sys.executable,'-c',fixture,'--demo','--data',d,'--port',str(port)],
         cwd=BASE,env=env|dict(NVR_LAN_HTTP='1',NVR_PASSWORD=password,NVR_UPDATE_MODE='package'))
@@ -50,6 +76,24 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
         expect(box).to_be_enabled()
         p.reload()
         expect(box).not_to_be_checked()
+        with p.expect_file_chooser() as chooser: click('Upload update')
+        chooser.value.set_files(dict(name='bad.cpupdate',mimeType='application/octet-stream',buffer=bundle+b'x'))
+        expect(p.locator('.settingsSide')).to_contain_text('verification failed')
+        expect(p.locator('.updateDetails')).to_be_empty()
+        with p.expect_file_chooser() as chooser: click('Upload update')
+        chooser.value.set_files(root/'update.cpupdate')
+        expect(p.locator('.updateDetails')).to_contain_text('Uploaded version '+version)
+        click('Cancel upload')
+        expect(p.locator('.updateDetails')).to_be_empty()
+        with p.expect_file_chooser() as chooser: click('Upload update')
+        chooser.value.set_files(root/'update.cpupdate')
+        expect(p.locator('.updateDetails')).to_contain_text('Uploaded version '+version)
+        if os.getenv('NVR_SHOTS'):p.screenshot(path=os.environ['NVR_SHOTS']+'upload.png',full_page=True)
+        assert p.evaluate("async()=>(await api('/api/backups')).items.length")==0
+        p.get_by_label('Current admin password').fill(password)
+        click('Install update')
+        click('Install and restart')
+        expect(p.locator('.settingsSide')).to_contain_text('Simulated offline installation stopped.')
         click('Check for updates')
         expect(p.locator('.updateDetails')).to_contain_text('2099.02.01-1',timeout=7000)
         for width in (1366,320,390):
@@ -65,15 +109,37 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
         p.get_by_label('Current admin password').fill(password)
         click('Install update')
         click('Cancel')
-        assert p.evaluate("async()=>(await api('/api/backups')).items.length")==0
+        assert p.evaluate("async()=>(await api('/api/backups')).items.length")==1
         assert p.evaluate("""async()=>{try{await api('/api/updates',{action:'install',version:'2099.02.01-1',confirm:true,current:'wrong'});return false}
             catch(e){return e.message.includes('current password')}}""")
         p.wait_for_timeout(3200)
         click('Install update')
         click('Install and restart')
         expect(p.locator('.settingsSide')).to_contain_text('Simulated installation stopped.')
-        assert p.evaluate("async()=>(await api('/api/backups')).items.length")==1
+        assert p.evaluate("async()=>(await api('/api/backups')).items.length")==2
+        expect(p.locator('.updateProgress')).to_have_count(0)
+        # A separate attempt stays busy until the disposable recorder is stopped.
+        (Path(d)/'restart').touch()
+        p.get_by_label('Current admin password').fill(password)
+        click('Install update')
+        click('Install and restart')
+        modal=p.locator('.updateProgress')
+        expect(modal).to_contain_text('Installing update')
+        p.keyboard.press('Escape')
+        p.mouse.click(5,5)
+        expect(modal).to_be_visible()
+        p.wait_for_function("async()=> (await api('/api/updates')).busy==='install'")
+        cleanup([proc])
+        expect(modal).to_contain_text('Reconnecting to the recorder',timeout=10000)
+        if os.getenv('NVR_SHOTS'):p.screenshot(path=os.environ['NVR_SHOTS']+'reconnect.png')
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        expect(p.locator('#recordAlert')).not_to_contain_text('connection lost')
+        expect(p.locator('.settingsSide')).not_to_contain_text('Failed to fetch')
+        assert 'Recorder unreachable' not in p.evaluate("sessionStorage.getItem('nvr.reportQueue.v1')||''")
+        proc=subprocess.Popen(proc.args,cwd=BASE,env=env|dict(NVR_LAN_HTTP='1',NVR_PASSWORD=password,NVR_UPDATE_MODE='package'))
+        expect(p.locator('#login')).to_be_visible(timeout=15000)
+        assert p.url==url+'/login'
         assert not errors,errors
-        print('PASS update check, daily preference, mobile, bell, cancellation, admin password and backup before install')
+        print('PASS offline upload and verification, update check, daily preference, mobile, bell, cancellation, password, backup, failure, restart and sign-in')
         b.close()
     finally: cleanup([proc])

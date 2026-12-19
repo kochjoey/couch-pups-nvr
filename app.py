@@ -1020,6 +1020,18 @@ class App(BaseHTTPRequestHandler):
             else: return forbidden()
             if rows is None: return self.json(503,{'error':'Diagnostics storage unavailable.'})
             return self.json(200,{'items':rows})
+        if path=='/api/updates/upload':
+            if not admin or not getattr(self,'token',None): return forbidden()
+            if (self.command!='POST' or self.headers.get('X-NVR-Request')!='1'
+                    or self.headers.get('Content-Type')!='application/octet-stream'
+                    or 'Transfer-Encoding' in self.headers or len(self.headers.get_all('Content-Length',[]))!=1):
+                raise InputError('Expected an update file.')
+            try:
+                result=s.updates.upload((self.username,self.token),self.rfile,
+                                        num(self.headers['Content-Length'],1,updates.MAX_UPLOAD))
+            except updates.UpdateError as exc: raise InputError(str(exc)) from None
+            self.audit='Verified uploaded update '+result['available']
+            return self.json(200,result)
         if path=='/api/updates':
             if not admin or not getattr(self,'token',None): return forbidden()
             if self.command!='POST': return self.json(200,s.updates.status())
@@ -1029,9 +1041,11 @@ class App(BaseHTTPRequestHandler):
                 if action=='install':
                     if data.get('confirm') is not True: raise InputError('Confirm the interruption first.')
                     s.transfers.verify_current((self.username,self.token),self.identity,data)
-                s.updates.start(action,data.get('version'),data.get('daily'))
+                upload=(data['upload'],(self.username,self.token)) if 'upload' in data else None
+                s.updates.start(action,data.get('version'),data.get('daily'),upload=upload)
             except (portable.BackupError,updates.UpdateError) as exc: raise InputError(str(exc)) from None
             self.audit={'check':'Requested a GitHub update check','schedule':'Changed daily update checks',
+                        'discard':'Discarded uploaded update',
                         'install':'Requested app update to '+str(data.get('version'))}[action]
             return self.json(202,s.updates.status())
         if path=='/api/portable' or path.startswith('/api/portable/'):

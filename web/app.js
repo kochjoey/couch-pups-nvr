@@ -99,7 +99,7 @@ async function api(path,body){
     r=await fetch(path,body===undefined?{cache:'no-store'}:{
       method:'POST',headers:{'Content-Type':'application/json','X-NVR-Request':'1'},body:JSON.stringify(body)});
   }catch(e){
-    if(e.name!=='AbortError'&&!document.hidden)browserLog.capture('Recorder unreachable');
+    if(!updateDialog&&e.name!=='AbortError'&&!document.hidden)browserLog.capture('Recorder unreachable');
     throw e;
   }
   if(r.status>=500&&!path.startsWith('/api/diagnostics'))browserLog.capture('Server error',{code:r.status});
@@ -1453,7 +1453,7 @@ function dockButton(icon,label,action){
 let backdrop=null;
 function outsideDialog(e){
   const modal=e.target;
-  if(!(modal instanceof HTMLDialogElement)||!modal.open)return null;
+  if(!(modal instanceof HTMLDialogElement)||!modal.open||modal===updateDialog)return null;
   const rect=modal.getBoundingClientRect();
   return e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom?modal:null;
 }
@@ -3229,11 +3229,14 @@ async function recordings(g){
   let connected=false;
   async function poll(){
     try{
+      if(updateDialog)return;
       await refresh();
+      if(updateDialog)return;
       if(!connected)note('');
       if((!connected||(view!=='recordings'&&renderedConfig!==configSignature()))&&!document.querySelector('dialog[open]'))render();
       connected=true;
     }catch{
+      if(updateDialog)return;
       connected=false;updateAlerts(true);
       for(const n of document.querySelectorAll('[data-home-status]'))homeStatus(n,null);
       $('#health').hidden=false;$('#health').textContent='Disconnected';$('#health').classList.add('fault');

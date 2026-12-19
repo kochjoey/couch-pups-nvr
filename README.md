@@ -45,7 +45,11 @@ For event-only recording, first check **Recordings → Events** to confirm your 
 
 The recorder checks for signed updates daily and notifies administrators through the bell. No GitHub account or setup is needed. Open **Admin settings → App updates** to check now, pause daily checks or install an update.
 
-Installation saves a configuration backup, restarts the recorder and signs everyone out. Expect a short recording gap. Sign back in and check **Recording**.
+**Offline recorder**
+
+[Download the signed update](https://github.com/kochjoey/couch-pups-nvr/raw/refs/heads/main/downloads/couch-pups-nvr.cpupdate) on an internet-connected computer. Transfer the `.cpupdate` file to a computer on the recorder’s network. Choose **Admin settings → App updates → Upload update**, select the file and review the verified version. The recorder can stay offline. Turn off daily checks if needed.
+
+Installation saves a configuration backup, restarts the recorder and signs everyone out. Expect a short recording gap. The app reconnects and opens sign-in. Sign back in and check **Recording**.
 
 <details>
 <summary><strong>Build from source and run tests</strong></summary>
@@ -64,13 +68,14 @@ The build creates a Debian package, a source archive and checksums in `releases/
 <details>
 <summary><strong>Prepare a signed update</strong></summary>
 
-For maintainers, increase `VERSION` in `updater.py`, test the build and sign it with the project's Ed25519 key. Keep that key outside the repository and installation. The build checks the signature against the embedded public key. Publish both download files together with the matching source on main.
+For maintainers, increase `VERSION` in `updater.py`, test the build and sign it with the project's Ed25519 key. Keep that key outside the repository and installation. The build checks the signature against the embedded public key. Publish all three download files together with the matching source on main.
 
 ```sh
 python3 packaging/build.py releases --sign-key /private/path/release.key
 (cd releases && sha256sum --check SHA256SUMS)
 cp "releases/couch-pups-nvr-$(python3 -c 'import updater; print(updater.VERSION)')_all.deb" downloads/couch-pups-nvr.deb
 cp releases/update.json downloads/update.json
+cp "releases/couch-pups-nvr-$(python3 -c 'import updater; print(updater.VERSION)').cpupdate" downloads/couch-pups-nvr.cpupdate
 ```
 
 Unsigned development builds do not provide an update feed. Keep the original installer and the previous version available for recovery.

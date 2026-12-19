@@ -102,6 +102,8 @@ Description: Local camera monitor and network video recorder
         sums(kit,[p for p in kit.rglob('*') if p.is_file()])
         outputs.append(out/(kit.name+'.tar.gz'))
         archive(kit,outputs[-1])
+    bundle=out/(STEM+'.cpupdate')
+    bundle.unlink(missing_ok=True)
     (out/'update.json').unlink(missing_ok=True)
     if sign_key:
         sha=digest(deb)
@@ -114,7 +116,12 @@ Description: Local camera monitor and network video recorder
         UPDATER['manifest'](metadata,tmp)
         info=out/'update.json'
         info.write_text(metadata)
-        outputs.append(info)
+        if len(metadata.encode())>4096 or deb.stat().st_size>UPDATER['MAX_PACKAGE']:
+            raise ValueError('Update exceeds recorder size limit.')
+        with bundle.open('wb') as stream,deb.open('rb') as package:
+            stream.write(metadata.encode())
+            shutil.copyfileobj(package,stream)
+        outputs.extend([info,bundle])
     sums(out,outputs)
 
 

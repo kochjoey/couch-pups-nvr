@@ -2,6 +2,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
+import io
 import hashlib
 import json
 import subprocess
@@ -82,6 +83,67 @@ class SignedUpdates(unittest.TestCase):
             with self.assertRaises(updater.UpdateError): self.handle(self.request)
         with self.assertRaises(updater.UpdateError): self.handle('install https://example.invalid')
         self.install.assert_not_called()
+
+    def bundle(self):
+        return json.dumps(self.doc).encode()+b'\n'+self.package
+
+    def test_offline_signed_package_and_wire_format(self):
+        data=self.bundle()
+        stream=io.BytesIO(f'upload {len(data)}\n'.encode()+data)
+        self.assertEqual(self.handle(updater.read_request(stream)),dict(installed=self.version))
+        self.install.assert_called_once()
+        self.fetch.assert_not_called()
+        for bad in (b'upload 40000000\n',b'upload 20\nabc',b'upload 1234'):
+            with self.assertRaises(updater.UpdateError): updater.read_request(io.BytesIO(bad))
+
+    def test_offline_rejects_tampering_wrong_key_or_older_package(self):
+        for bad in (self.package,b'{}\n'+self.package,self.bundle()[:-1],self.bundle()+b'x'):
+            with self.assertRaises(updater.UpdateError): self.handle(bad)
+        with patch.object(updater,'PUBLIC_KEY','invalid'):
+            with self.assertRaisesRegex(updater.UpdateError,'signature'): self.handle(self.bundle())
+        for version in (self.version,'2100.01.01-1'):
+            with patch.object(updater,'VERSION',version):
+                with self.assertRaises(updater.UpdateError): self.handle(self.bundle())
+        self.fetch.assert_not_called()
+        self.install.assert_not_called()
+
+    def test_offline_discard(self):
+        state=SimpleNamespace(root=self.root,events=operations.Events(self.root),backups=Mock())
+        client=updates.Updates(state,'package',self.handle)
+        owner=('admin','session')
+        data=self.bundle()
+        ticket=client.upload(owner,io.BytesIO(data),len(data))['upload']
+        client.start('discard',upload=(ticket,('admin','different')))
+        self.assertIsNotNone(client.staged)
+        client.start('discard',upload=(ticket,owner))
+        self.assertIsNone(client.staged)
+        self.assertIsNone(client.expiry)
+        with self.assertRaises(updater.UpdateError):
+            client.start('install',self.version,upload=(ticket,owner))
+        state.backups.assert_not_called()
+
+    def test_offline_session_binding_and_confirmation(self):
+        state=SimpleNamespace(root=self.root,events=operations.Events(self.root),backups=Mock())
+        client=updates.Updates(state,'pilot',self.handle)
+        owner=('admin','session')
+        data=self.bundle()
+        with self.assertRaises(updater.UpdateError): client.upload(owner,io.BytesIO(data),len(data)+1)
+        preview=client.upload(owner,io.BytesIO(data),len(data))
+        ticket=preview['upload']
+        self.assertNotIn(ticket,str(client.status()))
+        with self.assertRaises(updater.UpdateError):
+            client.start('install',self.version,upload=(ticket,('admin','different')))
+        with self.assertRaises(updater.UpdateError):
+            client.start('install','2099.04.01-1',upload=(ticket,owner))
+        with patch('updates.time.monotonic',return_value=time.monotonic()+901):
+            with self.assertRaises(updater.UpdateError): client.start('install',self.version,upload=(ticket,owner))
+        state.backups.assert_not_called()
+        with patch('updates.threading.Thread') as thread:
+            client.start('install',self.version,upload=(ticket,owner))
+            self.assertEqual(thread.call_args.kwargs['args'],(data,))
+            self.assertIsNone(client.staged)
+        state.backups.assert_called_once()
+        self.fetch.assert_not_called()
 
     def test_apt_cannot_modify_other_packages(self):
         with patch('updater.installed'), patch('subprocess.run') as run:
