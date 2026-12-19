@@ -1,6 +1,8 @@
 """Regression tests. Use only temporary files and loopback HTTP."""
 import base64
+import gzip
 import http.client
+import os
 import json
 from pathlib import Path
 import sys
@@ -53,6 +55,65 @@ class API(unittest.TestCase):
                 self.assertNotIn(bad,raw)
             return json.loads(raw)
         finally: conn.close()
+    def test_static_revalidation_keeps_private_data_uncached(self):
+        def request(path,code=200,headers=None,auth=True,method='GET'):
+            conn=http.client.HTTPConnection(*self.server.server_address,timeout=3)
+            try:
+                opts={'Authorization':self.server.auth.decode()} if auth else {}
+                conn.request(method,path,headers=opts|(headers or {}))
+                response=conn.getresponse()
+                self.assertEqual(response.status,code)
+                return response.headers,response.read()
+            finally: conn.close()
+        encoded={'Accept-Encoding':'gzip'}
+        headers,body=request('/app.js',headers=encoded)
+        tag=headers['ETag']
+        self.assertIn('private',headers['Cache-Control'])
+        self.assertIn('no-cache',headers['Cache-Control'])
+        self.assertEqual(headers['Vary'],'Accept-Encoding')
+        same=encoded|{'If-None-Match':'"stale", W/'+tag}
+        check,empty=request('/app.js',304,same)
+        self.assertEqual((check['ETag'],empty),(tag,b''))
+        request('/app.js',401,same,auth=False)
+        raw,plain=request('/app.js',headers={'If-None-Match':tag})
+        self.assertNotEqual(raw['ETag'],tag)
+        self.assertEqual(plain,gzip.decompress(body))
+        self.assertEqual(request('/app.js',headers=encoded,method='HEAD')[1],b'')
+        self.assertEqual(request('/app.js',206,encoded|{'Range':'bytes=1-8'})[1],plain[1:9])
+        for path in ('/','/api/status'):
+            h,_=request(path,headers={'If-None-Match':'*'})
+            self.assertEqual(h['Cache-Control'],'no-store')
+            self.assertNotIn('ETag',h)
+        with patch('app.WEB',self.path):
+            css=self.path/'app.css'
+            css.write_bytes(b'old')
+            old,_=request('/app.css')
+            new=self.path/'new.css'
+            new.write_bytes(b'new')
+            new.replace(css)
+            current,body=request('/app.css',headers={'If-None-Match':old['ETag']})
+            self.assertEqual(body,b'new')
+            self.assertNotEqual(old['ETag'],current['ETag'])
+
+    def test_snapshot_page_order_range_and_total(self):
+        self.server.state.storage(dict(action='setup',target='local',limit=2,reserve=1))
+        folder=self.server.state.media.rec/CID
+        folder.mkdir()
+        start=1700000000
+        for i in range(24):
+            p=folder/f'{start+i}-0123456789abcdef.jpg'
+            p.write_bytes(b'fixture')
+            p.chmod(0o600)
+            os.utime(p,(start+i,)*2)
+        path=f'/api/snapshots?camera={CID}&from={start+1}&to={start+22}'
+        first=self.call(path)
+        self.assertEqual((first['total'],first['more'],len(first['items'])),(21,True,20))
+        self.assertEqual(first['items'][0]['ended_at'],start+21)
+        for order,offset in [('old',21),('new',1)]:
+            last=self.call(path+'&page=1&order='+order)
+            self.assertEqual((last['total'],last['more']),(21,False))
+            self.assertEqual([i['ended_at'] for i in last['items']],[start+offset])
+
     def test_camera_event_settings(self):
         self.call('/api/cameras',CAM)
         cid=self.call()['cameras'][0]['id']

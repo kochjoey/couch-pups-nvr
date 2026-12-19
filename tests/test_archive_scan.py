@@ -47,6 +47,13 @@ class ArchiveScan(unittest.TestCase):
         photo.chmod(0o644)
         self.assertFalse(self.m.files(photos=True))
 
+    def test_list_window_includes_start_excludes_end(self):
+        first=self.clip(self.a,1)
+        self.clip(self.a,2)
+        result=self.m.files(photos=False,window=(1700000001,1700000002))
+        self.assertEqual([p for _,_,p in result],[first])
+        self.assertEqual(len(self.m.files()),4)
+
     def test_active_lookup_and_rotation(self):
         a,b = self.clip(self.a,0),self.clip(self.b,0)
         older = self.a/'1699999999-12345678-000000.mp4'

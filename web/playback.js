@@ -42,7 +42,7 @@ function mountPlayback(host,types){
     try{localStorage.setItem(gridKey,JSON.stringify({ids:chosen,monitor}));}
     catch{note('Playback camera choices will last until you reload this page.');}
   }
-  const name=id=>cameras().find(c=>c.id===id)?.name||'Removed camera';
+  const name=id=>cam(id)?.name||state.removed?.find(c=>c.id===id)?.name||'Removed camera';
   const path=(cid,clip)=>'/media/'+cid+'/'+clip[0];
   const endOf=c=>c[1]+c[2];
   let dayStart,dayEnd,left,span,at=saved.at,tracks={},versions={},ids=[],tiles=new Map();
@@ -612,7 +612,6 @@ function mountPlayback(host,types){
         if(!loading||seq!==request||disposed||!Object.keys(result.tracks).length)return;
         if(saved.selected&&!saved.selected.some(id=>result.tracks[id]?.length))return;
         tracks=result.tracks;partial=true;
-        status.textContent='Showing recent clips · Loading earlier footage…';
         rebuild();
       },600);
     }
@@ -733,11 +732,11 @@ function mountPlayback(host,types){
     initial=false;
     center();sync(true);
   }
-  function firstAfter(rows,t){
+  function firstAfter(rows,t,includeEqual=false){
     let lo=0,hi=rows.length;
     while(lo<hi){
-      const mid=(lo+hi)>>1;
-      if(rows[mid][1]<=t)lo=mid+1;else hi=mid;
+      const mid=(lo+hi)>>1,start=rows[mid][1];
+      if(start<t||(!includeEqual&&start===t))lo=mid+1;else hi=mid;
     }
     return lo;
   }
@@ -820,7 +819,9 @@ function mountPlayback(host,types){
       if(badge.hidden!==silent)badge.hidden=silent;
       if(!clip){
         if(loaded)release();
-        v.hidden=true;msg.textContent='No recording here';return;
+        if(!v.hidden)v.hidden=true;
+        if(msg.textContent!=='No recording here')msg.textContent='No recording here';
+        return;
       }
       if(clip[0]!==loaded){
         loaded=clip[0];failed=false;starting=false;
@@ -888,20 +889,28 @@ function mountPlayback(host,types){
       }else groups.push({x,event:e,count:1,types:new Set([e.kind])});
     }
     for(const id of compact?['']:visible.keys()){
-      const label=button(id?name(id):saved.solo?name(saved.focus):'Combined',()=>{if(id)focusCamera(id);});
-      label.title=id?name(id):'Footage from visible cameras';label.disabled=!id;label.setAttribute('aria-pressed',String(saved.focus===id));labels.append(label);
+      const label=button(id?visible.get(id):saved.solo?visible.get(saved.focus):'Combined',()=>{if(id)focusCamera(id);});
+      label.title=id?visible.get(id):'Footage from visible cameras';label.disabled=!id;label.setAttribute('aria-pressed',String(saved.focus===id));labels.append(label);
       const lane=div('reviewLane');lane.dataset.id=id;
       lane.classList.toggle('selected',compact||saved.focus===id);
+      // Merge contiguous footage before touching the DOM, especially at full-day zoom.
       let pending=null;
+      function paintBlock(){
+        const block=el('i');
+        block.style.left=pct((pending.start-left)/span);
+        block.style.width=pct((pending.end-pending.start)/span);
+        lane.append(block);
+      }
       for(const [,start,duration] of inWindow(compact?available:tracks[id]||[])){
         const a=Math.max(left,start),b=Math.min(left+span,start+duration);
         if(b<=a)continue;
         if(pending&&a-pending.end<.005&&(compact||span>3600)){
-          pending.end=Math.max(b,pending.end);pending.block.style.width=pct((pending.end-pending.start)/span);continue;
+          pending.end=Math.max(b,pending.end);continue;
         }
-        const block=el('i');block.style.left=pct((a-left)/span);block.style.width=pct((b-a)/span);
-        lane.append(block);pending={block,start:a,end:b};
+        if(pending)paintBlock();
+        pending={start:a,end:b};
       }
+      if(pending)paintBlock();
       if(lockIndex?.size){
         for(const camera of compact?shown():[id]){
           for(const [file,start,duration] of inWindow(tracks[camera]||[])){
@@ -956,7 +965,7 @@ function mountPlayback(host,types){
         download.href=path(saved.focus,clip)+'?download=1';download.download=clip[0];download.dataset.id=saved.focus;
         download.title='Download whole clip · '+name(saved.focus)+' · '+clockAt(clip[1])+' – '+clockAt(endOf(clip));
       }
-    }else{
+    }else if(download.hasAttribute('href')||!download.title){
       download.removeAttribute('href');download.removeAttribute('download');
       download.title='No clip at this time for the selected camera';
     }
@@ -975,7 +984,7 @@ function mountPlayback(host,types){
   }
   function moveClip(dir){
     const rows=tracks[saved.focus]?.length?tracks[saved.focus]:available;
-    const target=dir<0?[...rows].reverse().find(c=>c[1]<at-.25):rows.find(c=>c[1]>at+.01);
+    const target=rows[dir<0?firstAfter(rows,at-.25,true)-1:firstAfter(rows,at+.01)];
     seek(target?target[1]:dir<0?first:last-.1,true);
   }
   function pause(){

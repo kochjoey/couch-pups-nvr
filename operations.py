@@ -86,27 +86,29 @@ BROWSER_DETAILS=PLAYER_DETAILS|{'nullRead','undefinedRead','notFunction','notDef
     'fetchFailed','quota','blockedPlay','invalidJson','scriptLoad','styleLoad'}
 
 DETECTION_GAP=60
+DETECTION_HISTORY=30*86400
 
 def group_detections(rows,active,start,end,now):
     """Newest first. Keep each camera and event type independent, even when interleaved."""
     latest={}
     groups=[]
-    for row in rows:
-        key=row['camera'],row['kind']
-        tick=active.get(row['id'],0)
+    for event_id,camera,kind,at,ended in rows:
+        key=camera,kind
+        tick=active.get(event_id,0)
         ongoing=bool(tick and now-15<=tick<end)
-        last=max(row['at'],row['ended'],tick)
+        last=max(at,ended,tick)
         if last<start: continue
-        first=max(row['at'],start)
+        first=max(at,start)
         group=latest.get(key)
         if group and group['at']-last<=DETECTION_GAP:
             group['at']=first
             group['count']+=1
         else:
-            latest[key]=dict(camera=key[0],kind=key[1],at=first,until=min(last,end-1),
+            latest[key]=dict(camera=camera,kind=kind,at=first,until=min(last,end-1),
                              count=1,ongoing=ongoing)
             groups.append(latest[key])
-    return sorted(groups,key=lambda g:g['until'],reverse=True)
+    groups.sort(key=lambda g:g['until'],reverse=True)
+    return groups
 
 
 class Events:
@@ -148,6 +150,7 @@ class Events:
                             if not any(c['name']=='ended' for c in db.execute('PRAGMA table_info(detections)')):
                                 db.execute('ALTER TABLE detections ADD COLUMN ended INTEGER NOT NULL DEFAULT 0')
                             db.execute('CREATE INDEX IF NOT EXISTS detection_time ON detections(at)')
+                            db.execute('CREATE INDEX IF NOT EXISTS detection_end ON detections(ended) WHERE ended>at')
                             self.active={r['key']:dict(r) for r in db.execute('SELECT * FROM alerts WHERE closed IS NULL')}
                             self.unread,self.latest=db.execute('SELECT count(*),max(id) FROM alerts WHERE seen=0').fetchone()
                         result=fn(db)
@@ -315,7 +318,7 @@ class Events:
             row=db.execute('INSERT INTO detections(camera,kind,at) VALUES(?,?,?)',(cid,kind,stamp))
             if row.lastrowid%100==1:
                 db.execute('DELETE FROM detections WHERE id<=?',(row.lastrowid-50000,))
-                db.execute('DELETE FROM detections WHERE at<?',(stamp-30*86400,))
+                db.execute('DELETE FROM detections WHERE at<?',(stamp-DETECTION_HISTORY,))
             if notify:
                 # One unread notice per camera and type. A fresh id prevents
                 # a clear-through request from swallowing a newer event.
@@ -341,15 +344,31 @@ class Events:
 
     def detections(self,visible,start,end,kind='',page=0,markers=False,grouped=False):
         now=int(time.time())
-        start=max(start,now-30*86400)
+        start=max(start,now-DETECTION_HISTORY)
         def load(db):
+            source='detections'
             where='at>=? AND at<?'
             args=[start,end]
-            if grouped:
+            if grouped and (end-start>27*3600 or start<now-DETECTION_HISTORY//2):
+                # For full history and older dates, scanning by start time avoids
+                # walking the end index over most of the remaining history.
                 live=list(self.live_detections)
                 carry=' OR id IN ('+','.join('?' for _ in live)+')' if live else ''
                 where='at<? AND (at>=? OR ended>=?'+carry+')'
                 args=[end,start,start,*live]
+            elif grouped:
+                # Keep the common day lookup bounded. Earlier events only matter
+                # if they continued across the boundary or are still live.
+                before=min(start,end)
+                parts=['SELECT * FROM detections WHERE at>=? AND at<?',
+                       'SELECT * FROM detections INDEXED BY detection_end WHERE ended>at AND ended>=? AND at<?']
+                args.extend([start,before])
+                if self.live_detections:
+                    slots=','.join('?' for _ in self.live_detections)
+                    parts.append(f'SELECT * FROM detections WHERE id IN ({slots}) AND at<? AND ended<?')
+                    args.extend([*self.live_detections,before,start])
+                source='('+' UNION ALL '.join(parts)+')'
+                where='1'
             if kind:
                 where+=' AND kind=?'
                 args.append(kind)
@@ -358,8 +377,10 @@ class Events:
                 where+=' AND camera IN ('+','.join('?' for _ in visible)+')'
                 args.extend(visible)
             if grouped:
-                sql='SELECT id,camera,kind,at,ended FROM detections WHERE '+where+' ORDER BY at DESC,id DESC'
-                groups=group_detections(db.execute(sql,args),self.live_detections,start,end,now)
+                sql='SELECT id,camera,kind,at,ended FROM '+source+' WHERE '+where+' ORDER BY at DESC,id DESC'
+                rows=db.cursor()
+                rows.row_factory=None
+                groups=group_detections(rows.execute(sql,args),self.live_detections,start,end,now)
                 return groups if markers else groups[page*40:page*40+41]
             sql='SELECT camera,kind,at FROM detections WHERE '+where+' ORDER BY at DESC,id DESC'
             if not markers:

@@ -75,6 +75,19 @@ class Detection(unittest.TestCase):
         self.assertFalse(self.events.detections([],0,t+500,grouped=True))
         self.assertEqual(len(self.events.detections(None,0,t+500)),5)
 
+    def test_day_boundary_active_and_finished_events(self):
+        t=self.t
+        for kind in ('pet','motion','person'):
+            key=self.events.detect(self.camera,kind,t-60,False)
+            self.events.detection_progress(key,t+5,finished=kind!='person')
+        self.events.detect(self.camera,'motion',t,False)
+        self.events.detect(self.camera,'motion',t+10,False)
+        self.events.detect(dict(self.camera,id='b'*16),'pet',t,False)
+        def day(kind=''):
+            return self.events.detections([self.camera['id']],t,t+10,kind,markers=True,grouped=True)
+        self.assertEqual({r['kind']:r['count'] for r in day()},{'motion':2,'person':1,'pet':1})
+        self.assertEqual([(r['at'],r['until']) for r in day('person')],[(t,t+5)])
+
     def test_group_before_pagination(self):
         t=self.t-8000
         for i in range(43): self.events.detect(self.camera,'motion',t+i*100,False)

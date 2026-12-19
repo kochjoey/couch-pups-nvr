@@ -1,5 +1,6 @@
 """A bounded, shared window of small MP4 fragments per requested camera profile."""
 import collections
+import itertools
 import secrets
 import threading
 import time
@@ -20,7 +21,7 @@ class Fragments:
     def read(self,pipe):
         """Run on the producer thread. Never block FFmpeg on a slow viewer."""
         header=bytearray()
-        part=bytearray()
+        moof=b''
         try:
             with pipe:
                 while True:
@@ -28,17 +29,20 @@ class Fragments:
                     if len(head)!=8: return
                     length=int.from_bytes(head[:4],'big')
                     if not 8<=length<=self.LIMIT: return
-                    block=head+pipe.read(length-8)
-                    if len(block)!=length: return
+                    payload=pipe.read(length-8)
+                    if len(payload)!=length-8: return
                     tag=head[4:]
                     if tag in (b'ftyp',b'moov'):
-                        header.extend(block)
+                        header.extend(head)
+                        header.extend(payload)
                         if len(header)>262144: return
                     elif tag==b'moof':
-                        part=bytearray(block)
-                    elif tag==b'mdat' and header and part:
-                        if len(part)+length>self.LIMIT: return
-                        part.extend(block)
+                        moof=head+payload
+                    elif tag==b'mdat' and header and moof:
+                        if len(moof)+length>self.LIMIT: return
+                        # Assemble immutable bytes once, outside the viewer lock.
+                        part=b''.join((moof,head,payload))
+                        moof=payload=b''
                         with self.lock:
                             if not self.header: self.header=bytes(header)
                             self.updated=time.monotonic()
@@ -46,11 +50,11 @@ class Fragments:
                             if not self.samples or self.updated-self.samples[-1][0]>=1:
                                 self.samples.append((self.updated,self.produced))
                             self.seq+=1
-                            self.chunks.append((self.seq,self.updated,bytes(part)))
+                            self.chunks.append((self.seq,self.updated,part))
                             self.size+=len(part)
                             while self.size>self.LIMIT or self.updated-self.chunks[0][1]>5:
                                 self.size-=len(self.chunks.popleft()[2])
-                        part.clear()
+                        del part
         except OSError:
             return
 
@@ -66,6 +70,13 @@ class Fragments:
         with self.lock:
             if not self.chunks or cursor==self.seq: return None
             reset=not self.chunks[0][0]-1<=cursor<self.seq
-            parts=[self.header] if reset else []
-            parts.extend(data for seq,_,data in self.chunks if reset or seq>cursor)
+            if reset:
+                parts=[self.header]
+                parts.extend(data for _,_,data in self.chunks)
+            elif cursor==self.seq-1:
+                parts=[self.chunks[-1][2]]
+            else:
+                # Contiguous sequence numbers let a viewer read just the new tail.
+                parts=[data for _,_,data in itertools.islice(reversed(self.chunks),self.seq-cursor)]
+                parts.reverse()
             return self.seq,self.updated,reset,parts

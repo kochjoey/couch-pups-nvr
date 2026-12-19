@@ -70,12 +70,14 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
         click('Recordings')
         ready(4)
         assert len(cold)==1
-        expect(page.locator('.review')).to_contain_text('Loading earlier footage')
+        expect(page.locator('.review')).not_to_contain_text('Loading earlier footage')
         click('Select Workshop')
         page.get_by_label('Go to local time').fill('11:40:12')
         held_at=page.evaluate('playbackPosition.at')
         page.evaluate('Date.now=window.realClock')
-        cold[0].continue_()
+        with page.expect_response(lambda r:r.url==cold[0].request.url) as full_day:
+            cold[0].continue_()
+        full_day.value.finished()
         expect(page.locator('.review')).not_to_contain_text('Loading earlier footage')
         assert page.evaluate('playbackPosition.at')==held_at
         expect(page.locator('.reviewTile.selected .reviewName')).to_have_text('Workshop')
@@ -122,6 +124,11 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
         expect(page.locator('.reviewTile.selected .reviewName')).to_have_text('Workshop')
         expect(page.locator('.reviewLane.selected')).to_have_attribute('data-id',cid)
         assert page.evaluate('playbackPosition.at')==base+15
+        click('Next clip')
+        assert abs(page.evaluate('playbackPosition.at')-(base+20.45))<.2
+        click('Previous clip')
+        assert abs(page.evaluate('playbackPosition.at')-(base+10.45))<.2
+        clock.fill('11:40:15')
         clock.focus()
         page.keyboard.press('ArrowRight')
         assert page.evaluate('playbackPosition.at')==base+15

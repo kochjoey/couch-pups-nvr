@@ -1,11 +1,11 @@
-import fcntl, gzip, secrets, sqlite3, ssl, tempfile
+import fcntl, gzip, hashlib, secrets, sqlite3, ssl, tempfile
 import argparse, base64, datetime, functools, hmac, ipaddress, json, mimetypes, os, re
 import urllib.error
 import shutil, signal, subprocess, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from accounts import prepare_owner, issue_setup_code, MONITOR_GRANTS, access, Accounts, AccountError, Sessions, verifier, MIN_PASSWORD
-from media import Media, finalized, PHOTO, movie_seconds, timeline, playback_info
+from media import Media, finalized, movie_seconds, timeline, playback_info
 from clip_timing import patch_range
 from video_export import Exports, ExportError
 from onvif import Client, PresetError
@@ -19,7 +19,6 @@ import updates
 BASE=Path(__file__).resolve().parent
 WEB=BASE/'web'
 CID=re.compile(r'[a-f0-9]{16}')
-REC=re.compile(r'\d{10}-[a-f0-9]{8}-\d{6}\.mp4')
 LIVE=re.compile(r'index\.m3u8|seg-\d+\.ts')
 LAN=tuple(map(ipaddress.ip_network,('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')))
 
@@ -59,10 +58,12 @@ def accepts_gzip(header):
         if match and 0<float(match[1] or 1)<=1: return True
     return False
 
-@functools.lru_cache(maxsize=16)
-def compressed_asset(path,inode,mtime_ns,size):
-    # Only fixed app files. A replaced asset gets a new cache key.
-    return gzip.compress(path.read_bytes(),compresslevel=5,mtime=0)
+@functools.lru_cache(maxsize=32)
+def web_asset(path,inode,mtime_ns,ctime_ns,size,compressed):
+    # Only fixed UI assets. Hash the exact representation, once per file change.
+    data=path.read_bytes()
+    if compressed: data=gzip.compress(data,compresslevel=5,mtime=0)
+    return data,'"'+hashlib.sha256(data).hexdigest()+'"'
 
 def lanurl(v, formats, optional=False):
     if not isinstance(v,str) or len(v)>2048: raise InputError('Invalid camera URL')
@@ -681,14 +682,14 @@ class App(BaseHTTPRequestHandler):
         self.request.settimeout(15)
         super().setup()
     def log_message(self,*args): pass
-    def respond_headers(self,code,kind,length,extra=None):
+    def respond_headers(self,code,kind,length,extra=None,*,cache_control='no-store'):
         if 200<=code<300 and getattr(self,'audit',None):
             self.server.state.events.log(self.username,self.client_address[0],self.audit)
             self.audit=None
         self.send_response(code)
         self.send_header('Content-Type',kind)
         self.send_header('Content-Length',str(length))
-        self.send_header('Cache-Control','no-store')
+        self.send_header('Cache-Control',cache_control)
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','no-referrer')
         self.send_header('X-Frame-Options','DENY')
@@ -697,7 +698,7 @@ class App(BaseHTTPRequestHandler):
             for k,v in extra.items(): self.send_header(k,v)
         self.end_headers()
     def json(self,code,value,extra=None):
-        b=json.dumps(value,allow_nan=False).encode()
+        b=json.dumps(value,allow_nan=False,separators=(',',':')).encode()
         self.respond_headers(code,'application/json; charset=utf-8',len(b),extra)
         if self.command!='HEAD': self.wfile.write(b)
     def timeline_json(self,tracks,versions):
@@ -824,11 +825,23 @@ class App(BaseHTTPRequestHandler):
         return False
     def file(self,p,kind,download=None):
         if (p.parent==WEB and p.suffix in ('.js','.css','.html') and 'Range' not in self.headers
-                and accepts_gzip(self.headers.get('Accept-Encoding',''))):
+                and self.command in ('GET','HEAD')):
             info=p.stat()
-            data=compressed_asset(p,info.st_ino,info.st_mtime_ns,info.st_size)
-            self.respond_headers(200,kind,len(data),{'Vary':'Accept-Encoding','Content-Encoding':'gzip'})
-            if self.command!='HEAD': self.wfile.write(data)
+            compressed=accepts_gzip(self.headers.get('Accept-Encoding',''))
+            data,tag=web_asset(p,info.st_ino,info.st_mtime_ns,info.st_ctime_ns,info.st_size,compressed)
+            headers={'Vary':'Accept-Encoding'}
+            if compressed: headers['Content-Encoding']='gzip'
+            else: headers['Accept-Ranges']='bytes'
+            code,policy=200,'no-store'
+            if p.suffix in ('.js','.css'):
+                # Revalidate on every use, after the usual access check. Never store
+                # account data, pages, camera media or API responses in this cache.
+                policy='private, no-cache, must-revalidate'
+                headers['ETag']=tag
+                if any(t.strip() in (tag,'W/'+tag,'*') for t in self.headers.get('If-None-Match','').split(',')):
+                    code=304
+            self.respond_headers(code,kind,len(data),headers,cache_control=policy)
+            if code==200 and self.command!='HEAD': self.wfile.write(data)
             return
         with p.open('rb') as f:
             return self.send_file(f,kind,download)
@@ -1519,19 +1532,22 @@ class App(BaseHTTPRequestHandler):
                 if not s.enabled: return self.json(200,{'items':[],'more':False,'total':0})
                 def include(camera): return visible(camera) and (not cid or camera==cid)
                 try:
-                    files=m.files(include=include,photos=snapshots)
-                    active=set() if snapshots else m.active()
+                    files=m.files(include=include,photos=snapshots,window=(start,end))
+                    active=set() if snapshots else m.active(include=include)
                 except OSError: return self.json(503,{'error':'Recording storage unavailable.'})
-            matches=[(mt,sz,p) for mt,sz,p in reversed(files) if visible(p.parent.name) and p not in active and sz>0 and CID.fullmatch(p.parent.name)
-                     and start<=mt<end and (not cid or cid==p.parent.name)
-                     and (PHOTO.fullmatch(p.name) if snapshots else REC.fullmatch(p.name) and finalized(p,mt,sz))
-                     and (not day or datetime.datetime.fromtimestamp(mt,datetime.timezone.utc).date().isoformat()==day)]
-            if snapshots and query.get("order")==["old"]: matches.reverse()
-            for mt,sz,p in matches[page*20:(page+1)*20]:
+            # Count all matching items for pagination but only retain the requested page.
+            total=0
+            ordered=files if snapshots and query.get('order')==['old'] else reversed(files)
+            for mt,sz,p in ordered:
+                if sz<=0 or p in active: continue
+                if day and datetime.datetime.fromtimestamp(mt,datetime.timezone.utc).date().isoformat()!=day: continue
+                if not snapshots and not finalized(p,mt,sz): continue
+                total+=1
+                if not page*20<total<=(page+1)*20: continue
                 # Finalized recording time is file modification time; no synchronous probe per grid row.
                 items.append({'id':p.name,'camera':p.parent.name,'name':names.get(p.parent.name,'Removed camera'),
                               'ended_at':mt,'bytes':sz})
-            return self.json(200,{'items':items,'total':len(matches),'more':len(matches)>(page+1)*20})
+            return self.json(200,{'items':items,'total':total,'more':total>(page+1)*20})
         a=re.fullmatch(r'/media/([a-f0-9]{16})/(\d{10}-[a-f0-9]{8}-\d{6}\.mp4)',path)
         if a:
             if not visible(a[1]): return forbidden()

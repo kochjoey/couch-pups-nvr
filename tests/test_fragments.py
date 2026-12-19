@@ -23,6 +23,16 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(s.since(seq+5)[2:],(True,data))
         self.assertEqual(s.since(0)[-1],data)
 
+    def test_tail_order_and_exact_payload_across_eviction(self):
+        s=Fragments()
+        parts=[atom(b'moof',bytes([i]))+atom(b'mdat',bytes([i])*2048) for i in range(12)]
+        s.LIMIT=len(parts[0])*6
+        s.read(io.BytesIO(self.header+b''.join(parts)))
+        for n in range(1,7):
+            self.assertEqual(s.since(s.seq-n)[2:],(False,parts[-n:]))
+        self.assertEqual(s.since(s.seq-7)[2:],(True,[self.header]+parts[-6:]))
+        self.assertIsNone(s.since(s.seq))
+
     def test_expired_and_partial_data(self):
         s=Fragments()
         with patch('fragments.time.monotonic',side_effect=[1,2,9]):

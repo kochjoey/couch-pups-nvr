@@ -769,7 +769,7 @@ class Media:
             versions[cid]=hashlib.blake2s(repr(key).encode(),digest_size=12).hexdigest()
         return versions
 
-    def files(self,*,include=None,photos=None,after=None):
+    def files(self,*,include=None,photos=None,after=None,window=None):
         """Scan only requested cameras and file types. No stale directory cache."""
         self.check_disk()
         files=[]
@@ -792,6 +792,8 @@ class Media:
                         try: info=entry.stat(follow_symlinks=False)
                         except FileNotFoundError: continue
                         if after is not None and info.st_mtime<=after: continue
+                        # Lists use file times, unlike timelines where a long clip can cross the end.
+                        if window is not None and not window[0]<=info.st_mtime<window[1]: continue
                         if not stat.S_ISREG(info.st_mode) or (photo and not self.private_photo(info)): continue
                         files.append((info.st_mtime,info.st_size,directory/name))
             finally: os.close(fd)
