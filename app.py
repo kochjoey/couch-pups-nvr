@@ -5,7 +5,7 @@ import shutil, signal, subprocess, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from accounts import prepare_owner, issue_setup_code, MONITOR_GRANTS, access, Accounts, AccountError, Sessions, verifier, MIN_PASSWORD
-from media import Media, finalized, movie_seconds, timeline, playback_info
+from media import Media, TimelineIndex, finalized, movie_seconds, playback_info
 from clip_timing import patch_range
 from video_export import Exports, ExportError
 from onvif import Client, PresetError
@@ -678,6 +678,19 @@ class Server(ThreadingHTTPServer):
 class App(BaseHTTPRequestHandler):
     server_version='CouchPupsNVR'
     sys_version=''
+    disable_nagle_algorithm=True
+    live_requests=0
+
+    def handle_one_request(self):
+        # A subsequent request may carry a new session or target a different
+        # endpoint. Never inherit credentials or authorization from a prior poll.
+        self.protocol_version='HTTP/1.0'
+        for field in ('token','username','identity','audit'):
+            self.__dict__.pop(field,None)
+        try: return super().handle_one_request()
+        except ConnectionError:
+            # A viewer can close a reused socket while we await the next poll.
+            self.close_connection=True
     def setup(self):
         self.request.settimeout(15)
         super().setup()
@@ -896,7 +909,7 @@ class App(BaseHTTPRequestHandler):
         try:
             if not self.auth(): return
             self.route()
-        except (BrokenPipeError,ConnectionResetError,TimeoutError): pass
+        except (BrokenPipeError,ConnectionResetError,TimeoutError): self.close_connection=True
         except FileNotFoundError: self.json(404,{'error':'Not found'})
         except (operations.SettingsError,archive_store.StorageError,AccountError,ExportError,InputError,json.JSONDecodeError,UnicodeDecodeError) as ex: self.json(400,{'error':str(ex)})
         except Exception as exc:
@@ -1392,9 +1405,18 @@ class App(BaseHTTPRequestHandler):
                 table.append([index,seq,round(1000*(now-updated)),reset,sum(map(len,parts))])
                 payload.extend(parts)
             prefix=json.dumps(table,separators=(',',':')).encode()+b'\n'
+            # Reuse the browser socket only after a successful bodyless live GET.
+            # All other endpoints retain one request per connection. Bound idle
+            # time with the existing socket timeout and periodically retire busy sockets.
+            self.live_requests+=1
+            reuse=(self.request_version=='HTTP/1.1' and self.live_requests<256
+                   and 'Content-Length' not in self.headers and 'Transfer-Encoding' not in self.headers
+                   and all(h.strip().lower()=='keep-alive' for h in self.headers.get_all('Connection',[])))
+            if reuse: self.protocol_version='HTTP/1.1'
             self.respond_headers(200,'application/octet-stream',len(prefix)+sum(map(len,payload)))
             self.wfile.write(prefix)
             for block in payload: self.wfile.write(block)
+            self.close_connection=not reuse
             return
         static={'/diagnostics.js':'diagnostics.js','/favicon.svg':'favicon.svg','/settings.js':'settings.js','/direct.js':'direct.js','/nacl-fast.min.js':'nacl-fast.min.js','/':'index.html','/app.css':'app.css','/app.js':'app.js','/playback.js':'playback.js','/hls.min.js':'hls.min.js'}
         if path=='/manual':
@@ -1485,7 +1507,11 @@ class App(BaseHTTPRequestHandler):
             if cid and not CID.fullmatch(cid): raise InputError('Invalid camera')
             if end<=start or (markers and end-start>27*3600): raise InputError('Invalid event interval')
             allowed=[cid] if cid else scope
-            rows=s.events.detections(allowed,start,end,kind,page,markers,grouped=query.get('grouped')==['1'])
+            grouped=query.get('grouped')==['1']
+            if markers and grouped and query.get('delta')==['1']:
+                known=query.get('known',[''])[0]
+                return self.metadata_json(s.events.marker_changes(allowed,start,end,kind,known))
+            rows=s.events.detections(allowed,start,end,kind,page,markers,grouped=grouped)
             if markers: return self.metadata_json({'items':rows})
             return self.json(200,{'items':rows[:40],'more':len(rows)>40})
         if 'download' in query:
@@ -1520,10 +1546,11 @@ class App(BaseHTTPRequestHandler):
                         versions=m.timeline_versions(include,start,end)
                         changed={k for k,v in versions.items() if v not in known}
                         if changed:
-                            files=m.files(include=changed.__contains__,photos=False,after=start)
+                            index=TimelineIndex(m)
+                            index.scan(m,changed.__contains__,start)
                             active=m.active(include=changed.__contains__)
                 except OSError: return self.json(503,{'error':'Recording storage unavailable.'})
-                tracks=timeline(files,active,include,start,end,include_audio=True) if changed else {}
+                tracks=index.tracks(active,start,end) if changed else {}
                 return self.timeline_json(tracks,versions)
             with s.lock:
                 names={k:v['name']+' (removed)' for k,v in s.removed.items()}

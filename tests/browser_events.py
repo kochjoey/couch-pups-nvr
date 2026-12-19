@@ -70,6 +70,18 @@ with tempfile.TemporaryDirectory() as d,sync_playwright() as pw:
         expect(p.locator('.reviewLane .eventSpan.pet')).to_have_count(1)
         expect(p.locator('.reviewLane .eventMarker.pet')).to_contain_text('')
         assert '3 detections' in p.locator('.eventMarker.pet').get_attribute('title')
+        def poll_markers():
+            with p.expect_response(lambda r:'/api/detections?' in r.url and 'known=' in r.url) as reply:
+                p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            return reply.value.json()
+        assert poll_markers()['unchanged']
+        event=store.detect(cams[1],'pet',t+82,False)
+        change=poll_markers()
+        assert len(change['items'])==1 and change['reuse']
+        p.wait_for_function("()=>document.querySelector('.eventMarker.pet')?.title.includes('4 detections')")
+        store._run(lambda db:db.execute('DELETE FROM detections WHERE id=?',(event,)))
+        poll_markers()
+        p.wait_for_function("()=>document.querySelector('.eventMarker.pet')?.title.includes('3 detections')")
         motion=p.locator('.reviewLane .eventMarker.motion')
         expect(motion).to_be_visible()
         motion.click(position={'x':3,'y':4})

@@ -31,18 +31,51 @@ with tempfile.TemporaryDirectory() as d, sync_playwright() as pw:
         p.goto(url)
         sign_in(p,password)
         p.wait_for_selector('.stillStamp')
+        # Home differentiates an idle disconnected camera from a recording failure.
+        colors=p.evaluate('''()=>{
+            const label=document.querySelector('[data-home-status]');
+            const results=[];
+            for(const [status,connection] of [['Recording','Connected'],['Off','Connected'],
+                                               ['Live only','Disconnected'],['Reconnecting','Disconnected']]){
+                homeStatus(label,{status,connection});
+                results.push([label.textContent,getComputedStyle(label).color]);
+            }
+            homeStatus(label,cam(label.dataset.homeStatus));
+            return results;
+        }''')
+        assert colors==[['Recording','rgb(114, 175, 255)'],['Connected','rgb(139, 169, 201)'],
+                        ['Disconnected','rgb(156, 161, 170)'],['Reconnecting','rgb(255, 191, 119)']]
         # Both pages keep the same toolbar and reserve unused grid columns.
         def geometry():
             return p.evaluate('''()=>['#pageTitle','#pageActions .orderButton','#pageActions .primary'].map(sel=>{
                 const {x,y,width,height}=document.querySelector(sel).getBoundingClientRect();
                 return [x,y,height,sel==='#pageTitle'?0:width];
             })''')
-        for width in [320,390,720,844,1512]:
+        def zoom_position(width):
+            zoom=p.locator('#pageActions .tileZoom')
+            if width<=720:
+                expect(zoom).to_be_hidden()
+                return
+            expect(zoom).to_be_visible()
+            rect=zoom.bounding_box()
+            order=p.locator('#pageActions .orderButton').bounding_box()
+            assert 0<=order['x']-rect['x']-rect['width']<=16
+            assert abs(order['y']+order['height']/2-rect['y']-rect['height']/2)<1
+            assert rect['width']<=170 and rect['height']==order['height']
+            assert zoom.evaluate('''n=>{
+                const styles=getComputedStyle(n), order=getComputedStyle(document.querySelector('#pageActions .orderButton'));
+                return styles.borderRadius===order.borderRadius&&styles.backgroundColor===order.backgroundColor&&
+                    getComputedStyle(n.querySelector('input')).color===getComputedStyle(document.querySelector('#pageActions .primary')).backgroundColor;
+            }''')
+            assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        for width in [320,390,720,721,844,891,960,1024,1512]:
             p.set_viewport_size(dict(width=width,height=800))
             p.wait_for_selector('.cameraGrid')
+            zoom_position(width)
             home=geometry()
             click('Monitors')
             p.wait_for_selector('.monitorGallery')
+            zoom_position(width)
             assert geometry()==home,width
             click('Home')
         def check_columns(selector,columns):

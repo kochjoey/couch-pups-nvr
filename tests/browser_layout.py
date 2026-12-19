@@ -249,7 +249,9 @@ with sync_playwright() as p:
             page.keyboard.press('Escape')
             slider=page.get_by_role('slider',name='Tile size')
             box=slider.bounding_box()
-            assert box['x']>width-250 and box['y']>height-80
+            order=page.locator('#pageActions .orderButton').bounding_box()
+            assert box['x']+box['width']<order['x']
+            assert abs(box['y']+box['height']/2-order['y']-order['height']/2)<1
             page.mouse.move(box['x']+8,box['y']+box['height']/2)
             page.mouse.down()
             for fraction,n in [(.05,4),(.5,3),(.95,2)]:
@@ -258,8 +260,9 @@ with sync_playwright() as p:
             page.mouse.up()
             expect(page.get_by_role('button',name='Larger tiles')).to_be_disabled()
             page.evaluate('scrollTo(0,document.body.scrollHeight)')
+            assert slider.bounding_box()['y']<0
+            page.evaluate('scrollTo(0,0)')
             assert slider.bounding_box()==box
-            assert page.locator('.cameraGrid').evaluate('g=>g.getBoundingClientRect().bottom')<box['y']
             page.reload()
             expect(page.locator('.pausedCard')).to_have_count(16)
             assert columns()==2

@@ -126,6 +126,27 @@ class API(unittest.TestCase):
             self.assertEqual(self.call('/api/detections')['items'],[])
             self.assertEqual(self.call('/api/detections?markers=1&from=1&to=3600')['items'],[])
 
+    def test_live_reuse_reauthenticates_and_respects_close(self):
+        path='/live/fragments?track='+CID+'.main.0'
+        conn=http.client.HTTPConnection(*self.server.server_address,timeout=3)
+        self.addCleanup(conn.close)
+        auth={'Authorization':self.server.auth.decode()}
+        def get(headers,status):
+            conn.request('GET',path,headers=headers)
+            r=conn.getresponse()
+            self.assertEqual(r.status,status)
+            r.read()
+        get(auth,200)
+        first=conn.sock
+        self.assertIsNotNone(first)
+        get(auth,200)
+        self.assertIs(first,conn.sock)
+        get({},401)
+        self.assertIsNone(conn.sock)
+        for option in ({'Connection':'close'},{'Content-Length':'0'}):
+            get(auth|option,200)
+            self.assertIsNone(conn.sock)
+
     def test_live_batch_validation(self):
         track=CID+'.main.0'
         path='/live/fragments?track='

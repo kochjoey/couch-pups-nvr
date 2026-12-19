@@ -9,7 +9,8 @@ from unittest.mock import Mock,patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app import accepts_gzip
-from media import Media
+from media import Media, TimelineIndex, timeline
+from test_clip_timing import fixture
 
 class TimelineRefresh(unittest.TestCase):
     def setUp(self):
@@ -27,6 +28,57 @@ class TimelineRefresh(unittest.TestCase):
         path=self.a/(self.job['prefix']+f'{n:06d}.mp4')
         path.write_bytes(bytes(1024))
         return path
+
+    def indexed(self,active=None,scope=lambda _:True):
+        index=TimelineIndex(self.m)
+        index.scan(self.m,scope,900)
+        return index.tracks(active or set(),900,2000)
+
+    def test_index_reuse_repairs_visibility_and_removal(self):
+        first=self.clip(0)
+        first.write_bytes(fixture(collapse=False,audio=True))
+        second=self.clip(1)
+        second.write_bytes(fixture(audio=True))
+        for p,t in [(first,1000),(second,1010)]: os.utime(p,(t,t))
+        expected=timeline(self.m.files(),set(),lambda _:True,900,2000,True)
+        self.assertEqual(self.indexed(),expected)
+        self.assertEqual(expected[self.a.name][-1][2:],[10,True])
+        with patch('media.raw_movie_info',side_effect=AssertionError):
+            self.assertEqual(self.indexed(),expected)
+            self.assertEqual(self.indexed(scope=lambda cid:cid==self.b.name),{})
+            self.assertEqual(len(self.indexed({second})[self.a.name]),1)
+            first.unlink()
+            remaining=self.indexed()[self.a.name]
+            self.assertEqual(len(remaining),1)
+            self.assertLess(remaining[0][2],9)
+
+    def test_index_replacement_drive_switch_and_damage(self):
+        p=self.clip(0)
+        payload=fixture(collapse=False)
+        p.write_bytes(payload)
+        os.utime(p,(1000,1000))
+        expected=self.indexed()
+        self.assertTrue(expected)
+        cache=TimelineIndex(self.m).path
+        self.assertEqual(cache.stat().st_mode & 0o777,0o600)
+        self.m.disk={'id':'second'}
+        with patch.object(self.m,'check_disk'),patch('media.raw_movie_info',return_value=(0,False)) as probe:
+            self.assertEqual(self.indexed(),{})
+            probe.assert_called_once()
+        self.m.disk=None
+        new=p.with_suffix('.tmp')
+        new.write_bytes(bytes(len(payload)))
+        os.utime(new,(1000,1000))
+        new.replace(p)
+        self.assertEqual(self.indexed(),{})
+        p.write_bytes(payload)
+        os.utime(p,(1000,1000))
+        cache.write_bytes(b'broken')
+        self.assertEqual(self.indexed(),expected)
+        cache.unlink()
+        cache.symlink_to(p)
+        self.assertEqual(self.indexed(),expected)
+        self.assertEqual(p.read_bytes(),payload)
 
     def test_negotiation(self):
         for value in ['gzip','br, GZip; q=0.5','gzip;q=1.0, deflate']:

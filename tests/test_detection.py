@@ -88,6 +88,48 @@ class Detection(unittest.TestCase):
         self.assertEqual({r['kind']:r['count'] for r in day()},{'motion':2,'person':1,'pet':1})
         self.assertEqual([(r['at'],r['until']) for r in day('person')],[(t,t+5)])
 
+    def test_marker_changes_scope_duration_expiry_and_eviction(self):
+        t=self.t
+        e=self.events
+        other=dict(self.camera,id='c'*16)
+        e.detect(other,'motion',t,False)
+        event=e.detect(self.camera,'pet',t+20,False)
+        def poll(known='',scope=None,start=t):
+            return e.marker_changes(scope,start,t+300,'',known)
+        initial=poll()
+        self.assertEqual(len(initial['items']),2)
+        with patch.object(e,'detections',side_effect=AssertionError):
+            self.assertTrue(poll(initial['version'])['unchanged'])
+        e.detection_progress(event,t+100)
+        changed=poll(initial['version'])
+        self.assertEqual(changed['reuse'],[[1,1,1]])
+        self.assertTrue(changed['items'][0]['ongoing'])
+        with patch('operations.time.time',return_value=t+116):
+            stale=poll(changed['version'])
+            self.assertFalse(stale['items'][0]['ongoing'])
+        e.detection_progress(event,t+120,finished=True)
+        done=poll(changed['version'])
+        self.assertEqual(done['items'][0]['until'],t+120)
+        restricted=poll(done['version'],[self.camera['id']])
+        self.assertNotIn('reuse',restricted)
+        self.assertEqual([r['kind'] for r in restricted['items']],['pet'])
+        self.assertEqual(poll(done['version'],[])['items'],[])
+        self.assertNotIn('reuse',poll(done['version'],start=t+10))
+        for _ in range(10): poll()
+        self.assertEqual(poll(initial['version'])['items'],e.detections(None,t,t+300,markers=True,grouped=True))
+
+    def test_marker_changes_external_writer_and_removal(self):
+        e=self.events
+        external=Events(self.path)
+        def poll(token=''):return e.marker_changes(None,self.t,self.t+300,'',token)
+        first=poll()
+        event=external.detect(self.camera,'pet',self.t+20,False)
+        added=poll(first['version'])
+        self.assertEqual(len(added['items']),1)
+        external._run(lambda db:db.execute('DELETE FROM detections WHERE id=?',(event,)))
+        removed=poll(added['version'])
+        self.assertEqual((removed['reuse'],removed['items']),([],[]))
+
     def test_group_before_pagination(self):
         t=self.t-8000
         for i in range(43): self.events.detect(self.camera,'motion',t+i*100,False)

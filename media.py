@@ -1,13 +1,14 @@
 import os, shutil, signal, subprocess, threading, time, secrets
 from pathlib import Path
 
-import socket, urllib.parse
+import socket, sqlite3, struct, urllib.parse
+from contextlib import closing, nullcontext
 import functools, hashlib, re, stat, tempfile
 from fragments import Fragments
 import archive_store
 from operations import due
 from detection import Listener
-from clip_timing import correction
+from clip_timing import correction, needs_check
 
 CAMERA=re.compile(r'[a-f0-9]{16}')
 PHOTO=re.compile(r'[0-9]{10}-[a-f0-9]{16}\.jpg')
@@ -18,20 +19,23 @@ def finalized(path,mtime,size):
     """Skip truncated segments without launching ffprobe for each archive row."""
     try:
         with path.open('rb') as f:
-            pos=0; boxes=set()
-            while pos+8<=size and len(boxes)<64:
-                f.seek(pos)
-                n=int.from_bytes(f.read(4),'big'); tag=f.read(4)
-                header=8
-                if n==1:
-                    n=int.from_bytes(f.read(8),'big'); header=16
-                if n<header or pos+n>size: return False
-                if n>header: boxes.add(tag)
-                pos+=n
-            return pos==size and {b'ftyp',b'moov',b'mdat'}<=boxes
+            return complete_mp4(f,size)
     except OSError: return False
 
-def raw_movie_info(path,mtime,size):
+def complete_mp4(f,size):
+    pos=0; boxes=set()
+    while pos+8<=size and len(boxes)<64:
+        f.seek(pos)
+        n=int.from_bytes(f.read(4),'big'); tag=f.read(4)
+        header=8
+        if n==1:
+            n=int.from_bytes(f.read(8),'big'); header=16
+        if n<header or pos+n>size: return False
+        if n>header: boxes.add(tag)
+        pos+=n
+    return pos==size and {b'ftyp',b'moov',b'mdat'}<=boxes
+
+def raw_movie_info(path,mtime,size,stream=None):
     """Read the MP4 movie header without scanning frames or launching a process."""
     def boxes(f,start,end):
         pos=start
@@ -54,7 +58,7 @@ def raw_movie_info(path,mtime,size):
                     return f.read(4)==b'soun'
         return False
     try:
-        with path.open('rb') as f:
+        with (path.open('rb') if stream is None else nullcontext(stream)) as f:
             for tag,start,end in boxes(f,0,size):
                 if tag!=b'moov': continue
                 seconds=0
@@ -93,6 +97,99 @@ def movie_seconds(path,mtime,size):
     return movie_info(path,mtime,size)[0]
 
 
+class TimelineIndex:
+    """Optional raw MP4 header cache. Only the timeline uses this data.
+    Inventory, authorization and writer checks always come from the live scan.
+    """
+    limit=65536
+
+    def __init__(self,media):
+        self.path=media.root/'timeline-v1.sqlite'
+        self.volume=os.fsencode(media.rec)+b'\0'+str(media.disk and media.disk['id']).encode()
+        self.entries=[]
+        self.folders={}
+        self.headers={}
+        self.pending=[]
+
+    def scan(self,media,include,start):
+        # Capture cheap stat fields while the media lock is held. Delay the
+        # sort, header reads and index work until the recorder can continue.
+        for folder,name,info in media.scan_entries(include,False,start,None):
+            cid=folder.name
+            self.folders[cid]=folder
+            self.entries.append((info.st_mtime,info.st_size,cid,name,self.stamp(info)))
+
+    @staticmethod
+    def stamp(info):
+        return struct.pack('>QQqqQ',info.st_dev,info.st_ino,info.st_mtime_ns,info.st_ctime_ns,info.st_size)
+
+    def tracks(self,active,start,end):
+        candidates={}
+        if not self.entries: return candidates
+        self.load(start)
+        writers={(p.parent.name,p.name) for p in active}
+        previous={}
+        self.entries.sort()
+        # Avoid continually evicting and reinserting old entries on very large drives.
+        first_cached=max(0,len(self.entries)-self.limit)
+        for pos,(mt,size,cid,name,stamp) in enumerate(self.entries):
+            if (cid,name) in writers: continue
+            key=hashlib.blake2s(self.volume+cid.encode()+name.encode()+stamp,digest_size=20).digest()
+            hit=self.headers.get(key)
+            if hit:
+                seconds,audio=hit
+            else:
+                path=self.folders[cid]/name
+                try:
+                    with path.open('rb') as f:
+                        if not complete_mp4(f,size): continue
+                        seconds,audio=raw_movie_info(path,mt,size,f)
+                        if not seconds or stamp!=self.stamp(os.fstat(f.fileno())): continue
+                except OSError: continue
+                if pos>=first_cached: self.pending.append((key,cid,mt,seconds,audio))
+            # Raw header values alone survive a restart. Reconsider timing
+            # repairs using the current inventory in case the neighbor changed.
+            prev=previous.get(cid)
+            if not prev or not consecutive(prev[0],name) or needs_check(mt-prev[1],seconds):
+                seconds,_=correction(self.folders[cid]/name,mt,size,seconds,audio,finalized)
+            previous[cid]=(name,mt)
+            if mt-seconds<end:
+                candidates.setdefault(cid,[]).append((name,mt,seconds,audio))
+        self.save()
+        return stitch_tracks(candidates,True)
+
+    def connect(self):
+        try: os.close(os.open(self.path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600))
+        except FileExistsError: pass
+        info=self.path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode & 0o077:
+            raise OSError('Unsafe timeline cache')
+        return sqlite3.connect(self.path,timeout=.1)
+
+    def load(self,start):
+        try:
+            with closing(self.connect()) as db,db:
+                db.execute('CREATE TABLE IF NOT EXISTS clips(key BLOB PRIMARY KEY, camera TEXT, finish REAL, seconds REAL, audio INTEGER)')
+                db.execute('CREATE INDEX IF NOT EXISTS by_finish ON clips(camera,finish)')
+                for cid in self.folders:
+                    sql='SELECT key,seconds,audio FROM clips WHERE camera=? AND finish>?'
+                    for key,seconds,audio in db.execute(sql,(cid,start)):
+                        if type(seconds) in (int,float) and 0<seconds<float('inf') and audio in (0,1):
+                            self.headers[key]=(seconds,bool(audio))
+        except (OSError,sqlite3.Error):
+            self.headers.clear()
+
+    def save(self):
+        if not self.pending: return
+        try:
+            with closing(self.connect()) as db,db:
+                db.executemany('INSERT OR IGNORE INTO clips VALUES(?,?,?,?,?)',self.pending[-self.limit:])
+                excess=db.execute('SELECT count(*) FROM clips').fetchone()[0]-self.limit
+                if excess>0:
+                    db.execute('DELETE FROM clips WHERE rowid IN (SELECT rowid FROM clips ORDER BY rowid LIMIT ?)',(excess,))
+        except (OSError,sqlite3.Error): pass  # Index maintenance must never block playback.
+
+
 def timeline(files,active,visible,start,end,include_audio=False):
     """Per-camera [filename, approximate start, duration] in Unix seconds."""
     candidates={}
@@ -104,13 +201,20 @@ def timeline(files,active,visible,start,end,include_audio=False):
         if not length or mt-length>=end: continue
         candidates.setdefault(cid,[]).append((path.name,mt,length,audio))
 
+    return stitch_tracks(candidates,include_audio)
+
+
+def consecutive(prev,name):
+    return prev[:20]==name[:20] and int(prev[20:26])+1==int(name[20:26])
+
+
+def stitch_tracks(candidates,include_audio):
     tracks={}
     for cid,clips in candidates.items():
         rows=tracks[cid]=[]
         gaps=[None]
         for (prev,mt,_,_),(name,finish,length,_) in zip(clips,clips[1:]):
-            consecutive=prev[:20]==name[:20] and int(prev[20:26])+1==int(name[20:26])
-            gaps.append(finish-length-mt if consecutive else None)
+            gaps.append(finish-length-mt if consecutive(prev,name) else None)
         # A late file close can appear as a gap then a matching overlap.
         # Allow one intervening clip with normal jitter. Never bridge a
         # missing file, new segmenter session or sustained clock offset.
@@ -769,11 +873,10 @@ class Media:
             versions[cid]=hashlib.blake2s(repr(key).encode(),digest_size=12).hexdigest()
         return versions
 
-    def files(self,*,include=None,photos=None,after=None,window=None):
+    def scan_entries(self,include,photos,after,window):
         """Scan only requested cameras and file types. No stale directory cache."""
         self.check_disk()
-        files=[]
-        if self.device is None: return files
+        if self.device is None: return
         if self.rec.is_symlink() or self.rec.stat().st_dev!=self.device:
             raise OSError('Archive unavailable')
         for directory in self.rec.iterdir():
@@ -795,8 +898,12 @@ class Media:
                         # Lists use file times, unlike timelines where a long clip can cross the end.
                         if window is not None and not window[0]<=info.st_mtime<window[1]: continue
                         if not stat.S_ISREG(info.st_mode) or (photo and not self.private_photo(info)): continue
-                        files.append((info.st_mtime,info.st_size,directory/name))
+                        yield directory,name,info
             finally: os.close(fd)
+
+    def files(self,*,include=None,photos=None,after=None,window=None):
+        files=[(info.st_mtime,info.st_size,directory/name)
+               for directory,name,info in self.scan_entries(include,photos,after,window)]
         files.sort()
         return files
 

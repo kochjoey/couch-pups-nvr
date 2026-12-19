@@ -47,7 +47,7 @@ function mountPlayback(host,types){
   const endOf=c=>c[1]+c[2];
   let dayStart,dayEnd,left,span,at=saved.at,tracks={},versions={},ids=[],tiles=new Map();
   // The default download target isn't an explicit tile selection.
-  let picked='',markers=[];
+  let picked='',markers=[],markerRows=[],markerVersion='';
   let playing=false,lastTick=0,frame,refreshTimer,request=0,disposed=false;
   let drag=null,lastPreview=0,initial=true,available=[],first,last,longest=0;
   const cleanup=new AbortController();
@@ -595,12 +595,23 @@ function mountPlayback(host,types){
     // On a cold disk, reading thousands of older MP4 headers can take
     // seconds. Only race a short window if the first full read is slow.
     let loading=true,partial=false,quickTimer;
-    if(reset)markers=[];
-    // Event history is independent of the media inventory. Never delay playback.
-    api('/api/detections?markers=1&grouped=1&from='+dayStart+'&to='+dayEnd).then(data=>{
-      if(disposed||seq!==request||!data.items)return;
-      markers=data.items.sort((a,b)=>b.at-a.at);
-      if(available.length)drawTracks();
+    if(reset){markers=[];markerRows=[];markerVersion='';}
+    // Keep server order for deltas and a separate time-sorted list for drawing.
+    // A manual refresh always requests a complete, independently scoped result.
+    const token=quiet&&markerVersion?'&known='+markerVersion:'';
+    api('/api/detections?markers=1&grouped=1&delta=1&from='+dayStart+'&to='+dayEnd+token).then(data=>{
+      if(disposed||seq!==request)return;
+      if(data.unchanged){markerVersion=data.version;return;}
+      const rows=[];
+      let next=0;
+      for(const [dest,source,count] of data.reuse||[]){
+        while(rows.length<dest)rows.push(data.items[next++]);
+        for(let i=0;i<count;i++)rows.push(markerRows[source+i]);
+      }
+      for(;next<data.items.length;next++)rows.push(data.items[next]);
+      markers=rows.slice().sort((a,b)=>b.at-a.at);
+      markerRows=rows;markerVersion=data.version||'';
+      if(available.length)drawMarkers();
     }).catch(()=>{});
     const recent=Math.floor(Date.now()/1000)-900;
     if(initial&&at===null&&!jumpClip&&key===today()&&recent>dayStart){
@@ -864,30 +875,6 @@ function mountPlayback(host,types){
     for(const tile of tiles.values())tile.markSelection();
     const compact=timeline.classList.contains('compact');
     const visible=new Map(shown().map(id=>[id,name(id)]));
-    // Newest first. Group neighbors at the current zoom to keep glyphs legible.
-    const byLane=new Map(),intervals=new Map(),filter=displayPrefs().markerTypes;
-    function caption(e){
-      const stop=e.ongoing?'Ongoing':e.until>e.at?clockAt(e.until):'';
-      return (eventTypes[e.kind]||'Event')+' · '+clockAt(e.at)+(stop?' – '+stop:'')+
-        (e.count>1?' · '+e.count+' detections':'');
-    }
-    for(const e of markers){
-      if((e.until??e.at)<left)continue;
-      if(e.at>=left+span||!visible.has(e.camera)||(filter&&!filter.includes(e.kind)))continue;
-      const lane=compact?'':e.camera;
-      if(!byLane.has(lane))byLane.set(lane,[]);
-      const groups=byLane.get(lane),last=groups[groups.length-1];
-      const x=Math.max(0,e.at-left)/span*width;
-      if(e.until>e.at){
-        if(!intervals.has(lane))intervals.set(lane,[]);
-        intervals.get(lane).push(e);
-      }
-      if(last&&last.x-x<20){
-        last.count++;last.types.add(e.kind);
-        // Prefer a classified event over ordinary motion in a cluster.
-        if(last.event.kind==='motion'&&e.kind!=='motion')last.event=e;
-      }else groups.push({x,event:e,count:1,types:new Set([e.kind])});
-    }
     for(const id of compact?['']:visible.keys()){
       const label=button(id?visible.get(id):saved.solo?visible.get(saved.focus):'Combined',()=>{if(id)focusCamera(id);});
       label.title=id?visible.get(id):'Footage from visible cameras';label.disabled=!id;label.setAttribute('aria-pressed',String(saved.focus===id));labels.append(label);
@@ -922,6 +909,44 @@ function mountPlayback(host,types){
           }
         }
       }
+      bands.append(lane);
+    }
+    strip.setAttribute('aria-valuemin',Math.floor(left));strip.setAttribute('aria-valuemax',Math.ceil(left+span));
+    shell.style.setProperty('--lanes',compact?1:Math.min(5,shown().length));
+    drawMarkers();
+    paintRange();
+  }
+  function drawMarkers(){
+    const width=strip.clientWidth;
+    const compact=timeline.classList.contains('compact');
+    const visible=new Map(shown().map(id=>[id,name(id)]));
+    // Newest first. Group neighbors at the current zoom to keep glyphs legible.
+    const byLane=new Map(),intervals=new Map(),filter=displayPrefs().markerTypes;
+    function caption(e){
+      const stop=e.ongoing?'Ongoing':e.until>e.at?clockAt(e.until):'';
+      return (eventTypes[e.kind]||'Event')+' · '+clockAt(e.at)+(stop?' – '+stop:'')+
+        (e.count>1?' · '+e.count+' detections':'');
+    }
+    for(const e of markers){
+      if((e.until??e.at)<left)continue;
+      if(e.at>=left+span||!visible.has(e.camera)||(filter&&!filter.includes(e.kind)))continue;
+      const lane=compact?'':e.camera;
+      if(!byLane.has(lane))byLane.set(lane,[]);
+      const groups=byLane.get(lane),last=groups[groups.length-1];
+      const x=Math.max(0,e.at-left)/span*width;
+      if(e.until>e.at){
+        if(!intervals.has(lane))intervals.set(lane,[]);
+        intervals.get(lane).push(e);
+      }
+      if(last&&last.x-x<20){
+        last.count++;last.types.add(e.kind);
+        // Prefer a classified event over ordinary motion in a cluster.
+        if(last.event.kind==='motion'&&e.kind!=='motion')last.event=e;
+      }else groups.push({x,event:e,count:1,types:new Set([e.kind])});
+    }
+    for(const lane of bands.children){
+      const id=lane.dataset.id;
+      const next=[];
       // Keep the footage and lock colors visible under the activity bands.
       for(const e of intervals.get(id)||[]){
         const a=Math.max(e.at,left),b=Math.min(e.until,left+span);
@@ -930,7 +955,7 @@ function mountPlayback(host,types){
         band.classList.toggle('ongoing',!!e.ongoing);
         band.dataset.caption=caption(e);
         band.title=band.dataset.caption+' · '+visible.get(e.camera);
-        lane.append(band);
+        next.push(band);
       }
       for(const group of byLane.get(id)||[]){
         const e=group.event,marker=el('span',undefined,'eventMarker '+e.kind);
@@ -941,13 +966,18 @@ function mountPlayback(host,types){
         marker.title=marker.dataset.caption+' · '+visible.get(e.camera)+(group.types.size>1?' · '+types:'');
         marker.setAttribute('role','img');marker.setAttribute('aria-label',marker.title);
         marker.classList.toggle('cluster',group.count>1);
-        marker.append(eventGlyph(e.kind));lane.append(marker);
+        marker.append(eventGlyph(e.kind));next.push(marker);
       }
-      bands.append(lane);
+      // A marker refresh must not rebuild footage, locks or unchanged glyphs.
+      const old=[...lane.querySelectorAll('.eventSpan,.eventMarker')];
+      let prefix=0,suffix=0;
+      while(prefix<old.length&&old[prefix].isEqualNode(next[prefix]||null))prefix++;
+      while(suffix<old.length-prefix&&suffix<next.length-prefix&&
+            old[old.length-1-suffix].isEqualNode(next[next.length-1-suffix]))suffix++;
+      for(let i=prefix;i<old.length-suffix;i++)old[i].remove();
+      const ref=old[old.length-suffix]||null;
+      for(let i=prefix;i<next.length-suffix;i++)lane.insertBefore(next[i],ref);
     }
-    strip.setAttribute('aria-valuemin',Math.floor(left));strip.setAttribute('aria-valuemax',Math.ceil(left+span));
-    shell.style.setProperty('--lanes',compact?1:Math.min(5,shown().length));
-    paintRange();
   }
   function position(){
     if(!available.length)return;

@@ -120,6 +120,8 @@ class Events:
         self.pending={}
         self.report_limits={}
         self.live_detections={}
+        self.marker_lock=threading.Lock()
+        self.marker_snapshots={}
         self.failed=False
         self.next_try=0
         self.revision=0
@@ -341,6 +343,50 @@ class Events:
                 self._run(lambda db:db.execute('UPDATE detections SET ended=? WHERE id=?',(stamp,event_id)))
             else:
                 self.live_detections[event_id]=stamp
+
+    def marker_changes(self,visible,start,end,kind,known):
+        # Only a matching visibility scope and interval can reuse browser rows.
+        scope=(None if visible is None else tuple(sorted(visible)),start,end,kind)
+        with self.marker_lock:
+            previous=self.marker_snapshots.get(known)
+        if previous and previous[0]!=scope: previous=None
+        with self.lock:
+            now=int(time.time())
+            # Sample before the read. Cross-process writes, ongoing durations,
+            # freshness expiry and the moving retention boundary invalidate reuse.
+            stamp=None
+            if self.ready and not self.failed:
+                try:
+                    info=self.path.lstat()
+                    if stat.S_ISREG(info.st_mode) and not self.path.with_name(self.path.name+'-wal').exists():
+                        live=tuple((i,t,t>=now-15) for i,t in self.live_detections.items())
+                        stamp=(info.st_dev,info.st_ino,info.st_ctime_ns,info.st_mtime_ns,info.st_size,
+                               live,max(start,now-DETECTION_HISTORY))
+                except OSError: pass
+            if stamp and previous and previous[1]==stamp:
+                return dict(version=known,unchanged=True)
+            rows=self.detections(visible,start,end,kind,markers=True,grouped=True)
+
+        # Keep the exact server order, including ties. A changed run sends its
+        # new rows, an unchanged run just references the previous response.
+        keys=tuple((r['camera'],r['kind'],r['at'],r['until'],r['count'],r['ongoing']) for r in rows)
+        version=secrets.token_hex(12)
+        with self.marker_lock:
+            while self.marker_snapshots and (len(self.marker_snapshots)>=8 or
+                    sum(len(v[2]) for v in self.marker_snapshots.values())+len(keys)>100200):
+                self.marker_snapshots.pop(next(iter(self.marker_snapshots)))
+            self.marker_snapshots[version]=(scope,stamp,keys)
+        if not previous: return dict(version=version,items=rows)
+        if keys==previous[2]: return dict(version=version,unchanged=True)
+        offsets={key:i for i,key in enumerate(previous[2])}
+        reuse=[]; items=[]
+        for i,key in enumerate(keys):
+            old=offsets.get(key)
+            if old is None: items.append(rows[i])
+            elif reuse and reuse[-1][0]+reuse[-1][2]==i and reuse[-1][1]+reuse[-1][2]==old:
+                reuse[-1][2]+=1
+            else: reuse.append([i,old,1])
+        return dict(version=version,items=items,reuse=reuse)
 
     def detections(self,visible,start,end,kind='',page=0,markers=False,grouped=False):
         now=int(time.time())

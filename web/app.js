@@ -1211,7 +1211,7 @@ function homeStatus(label,c){
   const link=c?.connection||'Checking';
   const value=idle?(status==='Scheduled'&&link==='Connected'?'Scheduled':link):status;
   label.textContent=value==='Recording'&&c?.event_only?'Event recording':value;
-  label.closest('.card').dataset.health=({Recording:'record',Connected:'live',Scheduled:'scheduled',
+  label.closest('.card').dataset.health=({Recording:'record',Connected:'live',Disconnected:'disconnected',Scheduled:'scheduled',
     Checking:'checking',Connecting:'checking',Unknown:'checking'})[value]||'issue';
   const hint=idle?'Camera connection · '+link+' · '+(status==='Scheduled'?'Outside recording window':'Recording off'):value;
   label.title=c?.host?c.host+' · '+hint:hint;
@@ -2056,13 +2056,14 @@ function tileZoom(grid,key){
   slider.setAttribute('aria-label','Tile size');
   const smaller=dockButton('minus','Smaller tiles',()=>apply(slider.valueAsNumber-1));
   const larger=dockButton('plus','Larger tiles',()=>apply(slider.valueAsNumber+1));
+  const control=div('tileZoom',smaller,slider,larger);
   function apply(index){
     const size=sizes[index];
     slider.value=index;
     slider.setAttribute('aria-valuetext',size[0].toUpperCase()+size.slice(1));
     smaller.disabled=index===0;
     larger.disabled=index===sizes.length-1;
-    grid.dataset.size=size;
+    grid.dataset.size=control.dataset.size=size;
     if(displayPrefs()[key]!==size){
       displayPrefs()[key]=size;
       saveDisplay();
@@ -2070,7 +2071,8 @@ function tileZoom(grid,key){
   }
   slider.oninput=()=>apply(slider.valueAsNumber);
   apply(sizes.indexOf(displayPrefs()[key]));
-  grid.after(div('tileZoom',smaller,slider,larger));
+  const actions=$('#pageActions');
+  actions.insertBefore(control,actions.querySelector('.orderButton')||actions.firstChild);
 }
 function orderButton(scope,count){
   const label=count===1?'Tile size':scope==='home'?'Camera order':'Monitor order';

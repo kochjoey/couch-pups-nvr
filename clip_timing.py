@@ -101,6 +101,10 @@ def track(data, area, movie_scale):
     return kind, old, old+added, position + delay/movie_scale, edits_list
 
 
+def needs_check(wall, seconds):
+    return .4 <= wall-seconds <= 10.4
+
+
 def correction(path, mtime, size, seconds, audio, finalized):
     """Return (duration, byte patches) or the original for ambiguous evidence."""
     try:
@@ -110,7 +114,7 @@ def correction(path, mtime, size, seconds, audio, finalized):
         prev = previous.stat(follow_symlinks=False)
         wall = mtime - prev.st_mtime
         # Most clips exit here. A delay alone is never enough to fill a gap.
-        require(stat.S_ISREG(prev.st_mode) and prev.st_nlink == 1 and .4 <= wall-seconds <= 10.4)
+        require(stat.S_ISREG(prev.st_mode) and prev.st_nlink == 1 and needs_check(wall, seconds))
         require(finalized(previous, prev.st_mtime, prev.st_size))
         with path.open('rb') as stream:
             current = os.fstat(stream.fileno())
