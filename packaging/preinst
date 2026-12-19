@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+if [ -d /etc/pve ]; then
+    echo "Use a dedicated recorder system. Installation on this virtualization host is unsupported." >&2
+    exit 1
+fi
+if [ -e /opt/couch-pups-nvr ] || [ -e /etc/systemd/system/couch-pups-nvr.service ]; then
+    echo "Existing manual deployment detected. Use a fresh Debian system." >&2
+    exit 1
+fi
+if [ "$1" = install ] && [ -z "${2:-}" ] && { id couch-nvr >/dev/null 2>&1 || getent group couch-nvr >/dev/null; }; then
+    if [ ! -f /var/lib/couch-pups-nvr/admin-password ] && [ ! -f /var/lib/couch-pups-nvr/state/users.json ] && [ ! -f /var/lib/couch-pups-nvr/state/.setup-pending ]; then
+        echo "Existing couch-nvr account. Refusing to reuse it." >&2
+        exit 1
+    fi
+fi

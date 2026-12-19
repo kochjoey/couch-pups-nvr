@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 1065)
-Total output lines: 76
-
 # Couch Pups NVR
 
 A self-hosted network video recorder for IP cameras. Watch live video in a browser, record locally and review footage from multiple cameras on a shared timeline.
@@ -35,7 +32,24 @@ Open [the local recorder](http://127.0.0.1:8787), enter the one-time code and ch
 
 ## Connect your cameras
 
-Use a separate data directory outside the source tree. Replace the example private network with your camera subnet. Restrict it to individual camera addresses using comma-separated /32 entries if a…165 tokens truncated…e camera reports the desired detections under **Recordings → Events**. Missed events can leave gaps.
+Use a separate data directory outside the source tree. Replace the example private network with your camera subnet. Restrict it to individual camera addresses using comma-separated /32 entries if appropriate.
+
+```sh
+export NVR_CAMERA_SUBNETS=192.168.1.0/24
+python3 app.py --data "$HOME/.local/share/couch-pups-nvr"
+```
+
+For the first sign-in, run the following in a second terminal.
+
+```sh
+python3 app.py --data "$HOME/.local/share/couch-pups-nvr" --setup-code
+```
+
+1. Choose **Home → Add camera → Find cameras**, or enter the camera address manually.
+2. Test the streams. H.264 is a good starting point for browser playback.
+3. Configure a drive and space limits in **Admin settings → Storage**.
+4. Set a schedule in **Admin settings → Recording**, then confirm you can play a completed clip.
+5. Before using event-only recording, verify that the camera reports the desired detections under **Recordings → Events**. Missed events can leave gaps.
 
 The server listens on loopback by default. For LAN access, set `NVR_BIND` to a specific private server address, `NVR_ALLOW_SUBNETS` to trusted viewer networks, and `NVR_TLS_CERT` and `NVR_TLS_KEY` to the certificate and key paths. Keep these files and the data directory private. Avoid exposing the recorder directly to the internet.
 

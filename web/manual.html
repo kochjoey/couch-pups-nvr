@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>User manual · Couch Pups NVR</title>
+<link rel="icon" href="favicon.svg"><link rel="stylesheet" href="manual.css"><script defer src="diagnostics.js"></script><script defer src="nacl-fast.min.js"></script><script defer src="forms.js"></script><script defer src="manual.js"></script>
+</head>
+<body>
+<header>
+ <div class="bar">
+  <button id="menu" aria-controls="chapters" aria-expanded="false" aria-label="Open contents"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  <a class="logo" href="#start"><img src="favicon.svg" alt="">Couch Pups <span>NVR</span></a>
+  <span class="label">User manual</span>
+  <button id="print" aria-label="Print manual" title="Print all chapters"><svg viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg>Print</button>
+  <button id="theme" title="Light mode" aria-label="Dark mode" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M20.7 14.4A9 9 0 0 1 9.6 3.3a9 9 0 1 0 11.1 11.1Z"/></svg><span>Light mode</span></button>
+ </div>
+</header>
+<div class="layout">
+<aside id="chapters">
+ <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="Search manual" aria-label="Search manual" autocomplete="off"><kbd>/</kbd></label>
+ <div id="count" role="status"></div><nav id="contents" aria-label="Contents"></nav><nav id="results" aria-label="Search results" hidden></nav>
+</aside>
+<main>
+<section id="start"><h1>Quick start</h1>
+<article id="initial"><h2>First sign-in</h2>
+<p>Open the recorder’s local address on port <b>8787</b>. For a Debian package installation, run this command as root on the recorder to get a one-time setup code.</p>
+<code>couch-pups-nvr setup-code</code>
+<p>If running from source, use the same account and data directory as the running server. For the demo in the README, run</p>
+<code>python3 app.py --data ./demo-data --setup-code</code>
+<p>Enter the code on the sign-in screen and set the <b>admin</b> password (12–128 characters). Each code expires 15 minutes after you generate it. Run the command again for a new code.</p></article>
+<article id="first-camera"><h2>Add a camera</h2>
+<ol><li>Choose <b>Home → Add camera → Find cameras</b>. If the camera is missing, try <a href="#connect">manual setup</a>.</li><li>Select <b>Use camera</b>. Enter the camera’s ONVIF username and password, then select <b>Load camera streams</b>.</li><li>Test the available streams, give the camera a name and select <b>Save camera</b>.</li></ol></article>
+<article id="first-monitor"><h2>Create a monitor</h2>
+<p>A monitor groups cameras into one live view. Choose <b>New monitor</b> on Home, name it and arrange the cameras. Select <b>Save monitor</b> and open it from Home or <b>Monitors</b>.</p></article>
+<article id="first-clip"><h2>Start recording</h2>
+<ol><li>Configure a <a href="#drive">destination and space limits</a> in <b>Admin settings → Storage</b>.</li><li>In <b>Admin settings → Recording</b>, choose <b>Edit schedule</b> beside a camera. Choose <b>Continuous</b> or <b>Weekly</b>, save and confirm.</li><li>During an active window, check for <b>Recording</b> on Home. Once a clip finishes, use <b>Recordings → Video → Latest</b> to verify playback.</li></ol></article>
+</section>
+
+<section id="live"><h1>Live view</h1>
+<article id="home"><h2>Home and monitors</h2>
+<p>Home and Monitors show timestamped stills. Select a camera for live video or open a monitor to watch the group. Camera status updates independently of the preview.</p>
+<figure><img src="guide/home.png" alt="Home with saved monitors and blue recording indicators"></figure>
+<p>Use the sort icon to arrange previews. Resize them with the slider at the bottom right. On phones, choose <b>Tile size</b> under the sort icon.</p>
+<p>In a monitor, hover or tap for controls. Open a camera and use the side arrows or keyboard arrows to switch cameras. Choose <b>Back to monitor</b> to return.</p></article>
+<article id="zoom"><h2>Digital zoom</h2>
+<p>Pinch or scroll over live or recorded video. Drag to pan, then select the percentage to reset the view.</p></article>
+<article id="quality"><h2>Picture quality</h2>
+<p>Open <b>Monitor settings → Display</b>. <b>Auto</b> adjusts the quality of each camera to the size of its tile and how smoothly the video plays.</p>
+<p>Choose <b>Low</b> to save bandwidth using the camera’s substream, or <b>High</b> for detail from the main stream. Changing live quality leaves recording quality unchanged.</p></article>
+<article id="performance"><h2>Latency and dropped frames</h2>
+<p>In <b>Display → Playback details</b>, compare delay and dropped frames across cameras. If several feeds stall, try <b>Low</b> quality or switch to <a href="#latency">Buffered playback</a>.</p></article>
+</section>
+
+<section id="cameras"><h1>Camera settings</h1>
+<article id="connect"><h2>Discovery and manual setup</h2>
+<p>In <b>Admin settings → Cameras</b>, select a camera to edit or choose <b>Add camera</b>. Discovery looks for ONVIF devices on the local network. If a device is missing, check power, network access and ONVIF support.</p>
+<p>Choose <b>Enter manually</b> to supply the camera’s ONVIF endpoint. For RTSP-only cameras open <b>Manual setup and advanced options</b> and enter the main stream URL and optional substream URL. Use the camera’s private IPv4 address. Test before saving.</p></article>
+<article id="aspect"><h2>Aspect ratio</h2>
+<p>Open <b>Display aspect ratio</b>. If a widescreen picture looks squeezed, set the affected stream to <b>16:9</b>. Use <b>Original</b> to undo the correction.</p>
+<figure><img src="guide/shape.png" alt="Low set to 16:9 and Full left on Original"></figure>
+<p>This corrects live video, previews and new snapshots. Existing footage stays unchanged.</p></article>
+<article id="encoding"><h2>Frame rate, audio and compatibility</h2>
+<p><b>Full (source)</b> preserves the camera frame rate. A live frame limit requires extra CPU for conversion. <b>Include camera audio</b> enables sound where supported. Confirm you want audio in recordings before enabling it.</p>
+<p>Use H.264 for broad browser support. For incompatible video, live conversion and recording conversion are separate advanced options. Each increases recorder CPU usage.</p></article>
+</section>
+
+<section id="monitors"><h1>Monitors and PTZ</h1>
+<article id="edit-monitor"><h2>Change a monitor</h2>
+<p>Open <b>Monitor settings → Manage monitor</b> to rename a room, change its cameras or reorder tiles. Save the monitor to apply changes for everyone. Deleting a monitor keeps cameras and footage.</p></article>
+<article id="layout"><h2>Grid layout and overlays</h2>
+<figure><img src="guide/monitor.png" alt="Monitor settings with a featured camera, overlays and rotation" class="medium"></figure>
+<p>Open <b>Monitor settings → Display</b>. On a wide screen, choose <b>Large left</b> or <b>Large right</b> and select a featured camera to keep it in view alongside the others.</p>
+<p>Under <b>Live overlays</b>, choose where to display the camera name and local time.</p></article>
+<article id="rotation"><h2>Rotation and fullscreen</h2>
+<p>Under <b>Display</b>, select at least two monitors, set the interval in seconds and choose <b>Start rotation</b>. Use <b>Next monitor</b> or <b>Stop rotation</b> in the toolbar. Select <b>Full screen</b> to hide the browser controls where supported.</p>
+</article>
+<article id="ptz"><h2>Movement and presets</h2>
+<p>On a supported camera open <b>PTZ</b>, choose a step size and tap an arrow. Hold it to repeat. If an axis is reversed, adjust <b>PTZ direction</b> in the camera’s advanced options.</p>
+<p>To return to a view later, aim the camera and choose <b>Presets → Save current position</b>. Give it a name, such as “Front gate”. Select that preset to move the camera back.</p></article>
+</section>
+
+<section id="record"><h1>Recording schedules</h1>
+<article id="mode"><h2>Continuous or weekly</h2>
+<p>Set up <a href="#storage">storage</a> first. Expand <b>Recording</b> in the camera editor or use <b>Admin settings → Recording → Edit schedule</b>. <b>Continuous</b> covers all hours. <b>Weekly</b> uses the days and times you select. To save only activity during those hours, set up <a href="#triggers">event-only recording</a>.</p>
+<figure><img src="guide/plan.png" alt="Weekday recording window with time zone, start and end times" class="medium"></figure></article>
+<article id="windows"><h2>Time zones and overnight windows</h2>
+<p>Set the schedule time zone, select days and enter start and end times. An earlier end time continues into the next day. For Friday night from 10 pm to 6 am, select Friday, start at 22:00 and end at 06:00. Add another window for a split shift.</p></article>
+<article id="stop"><h2>Manual stop and restart</h2>
+<p>Saving a schedule enables recording. <b>Scheduled</b> means the camera is waiting for its next window. Use the recording control on a monitor tile or in single-camera view to stop early.</p>
+<p>A manual stop also pauses future windows. Choose <b>Start recording</b> to resume the saved mode. For multiple cameras, use <b>Admin settings → Recording → Recording cameras</b>.</p></article>
+<article id="health"><h2>Check recording status</h2>
+<p>In <b>Admin settings → Recording</b>, check the camera’s status and latest error. If several cameras stop together, check the active drive and free space in <b>Storage</b>.</p></article>
+</section>
+
+<section id="events"><h1>Camera events</h1>
+<article id="detect"><h2>Check supported detections</h2>
+<p>Open <b>Admin settings → Recording → Camera events</b> for a camera. With <b>Collect ONVIF events</b> enabled, the recorder lists the detections the camera reports. RTSP alone supplies no events.</p>
+<p>If a type is missing, enable it on the camera and trigger a test. Some cameras only report a type the first time it occurs. Check <b>Recordings → Events</b> before relying on a trigger.</p>
+<figure><img class="medium" src="guide/events.png" alt="Pet alerts with recording enabled for both people and pets"></figure></article>
+<article id="alerts"><h2>Choose alerts</h2>
+<p>Select types under <b>Notify administrators</b> for bell alerts. You can record every hour of your schedule and still receive alerts only for pets.</p></article>
+<article id="triggers"><h2>Record only around events</h2>
+<ol><li>Set the camera’s <a href="#mode">recording hours</a>.</li><li>In <b>Camera events</b>, enable <b>Event-only recording</b> and choose the triggers under <b>Record when detected</b>.</li><li>Set how many seconds to keep before and after each event. Choose <b>Save events</b>.</li></ol>
+<p>Only footage around selected events is kept during recording hours. Missed detections can leave gaps. If the event feed disconnects, the recorder keeps all scheduled footage until it reconnects.</p>
+<p>To protect an event clip from automatic deletion, <a href="#lock">lock it in playback</a>.</p></article>
+</section>
+
+<section id="storage"><h1>Storage</h1>
+<article id="drive"><h2>Internal or external storage</h2>
+<p>In <b>Admin settings → Storage</b>, choose <b>Set up storage</b>. Internal storage uses the recorder’s system disk. External storage uses a drive or network share already mounted on the recorder.</p>
+<p>Disk usage includes all files. <b>Recording archive</b> shows how much of the recording cap you’ve used.</p>
+<p>For a missing drive, check its mount inside the recorder and choose <b>Rescan</b>. If the archive folder is unavailable, follow the displayed ownership and permissions instructions for that mount. Confirm the correct drive before creating a folder.</p></article>
+<article id="limits"><h2>Capacity and retention</h2>
+<dl><dt>Recording cap</dt><dd>Maximum archive usage in GiB. Leave room for locked clips and snapshots.</dd><dt>Keep free</dt><dd>Reserve space on the filesystem. Other applications may consume the remaining space.</dd><dt>Estimated recording time</dt><dd>Approximate duration at the observed recording rates. Activity, camera settings, schedules and changes to selected cameras affect this estimate.</dd><dt>Clip length</dt><dd>Target length for each file. Playback shows finalized clips.</dd></dl></article>
+<article id="loop"><h2>When storage fills</h2>
+<p><b>Stop recording</b> pauses recording at the limits. <b>Loop recording</b> recycles the oldest eligible completed clips. Locked clips and snapshots remain. If too little space can be reclaimed, recording can still stop.</p></article>
+<article id="switch"><h2>Switch destinations</h2>
+<p>Use <b>Add destination</b> to save another drive with its own limits. <b>Switch</b> changes the active recording and playback archive and briefly interrupts recording. Previous footage stays on its drive. Only one destination records at a time.</p></article>
+</section>
+
+<section id="review"><h1>Playback</h1>
+<article id="timeline"><h2>Find footage</h2>
+<p>Open <b>Recordings → Video</b>. Select a date or choose <b>Latest</b>. Use the camera dropdown to select a monitor or individual cameras. Each camera has its own track on the timeline.</p>
+<figure><img src="guide/review.png" alt="Playback grid and camera tracks with the playhead on a recorded interval"></figure>
+<p>Click a blue interval to jump to that time across all cameras. Drag the playhead to scrub. Pinch to zoom or use the range selector and arrows.</p></article>
+<article id="find"><h2>Find an event</h2>
+<p>Filter <b>Recordings → Events</b> by camera, date or type. Choose <b>View on timeline</b> to review a group. A colored bar spans the activity, including brief pauses.</p>
+<p>To see only pets, open the filter beside playback speed and choose <b>Clear selection → Pet → Apply</b>. Select a paw to jump to the start.</p></article>
+<article id="controls"><h2>Selection and audio</h2>
+<p>Click a tile to select it. Click the selected tile again to enlarge it. Return to the grid with the back control. Use <b>Audio</b> to choose which cameras to hear.</p>
+<p>Use <b>←</b> and <b>→</b> to skip by the duration set in Settings. Hold <b>Shift</b> with an arrow to move one second.</p></article>
+<article id="lock"><h2>Locked clips and snapshots</h2>
+<p>Use the padlock on a tile to protect its current clip from loop deletion. Find it later in <b>Locked</b>. Unlocking makes the clip eligible for recycling. Use <b>Snapshots</b> for still images taken with the camera button in live view. Filter either list by camera.</p></article>
+<article id="export"><h2>Download and export</h2>
+<p><b>Clip</b> downloads the selected file. For a shorter interval or several adjacent clips, choose <b>Export range</b> and set start and end times. Select <b>Download MP4</b>. Export one camera at a time. Split the range at gaps and midnight.</p></article>
+</section>
+
+<section id="settings"><h1>Personal settings</h1>
+<article id="account"><h2>My account</h2>
+<p>Open your profile and choose <b>Settings → My account</b> to change your password or profile icon. For a photo, choose <b>Upload photo</b>, drag and zoom to frame it inside the circle, then select <b>Save icon</b>.</p>
+<div class="pair"><img src="guide/preferences.png" alt="Settings navigation and account actions"><img src="guide/profile.png" alt="Profile icon and color choices"></div></article>
+<article id="preferences"><h2>Viewing preferences</h2>
+<p>Set <b>Start page</b> to open a preferred monitor when you sign in.</p>
+<p>Adjust <b>Default timeline range</b> and <b>Skip duration</b> for playback. For a close review, try a short range and a five-second skip.</p></article>
+<article id="latency"><h2>Live playback</h2>
+<p>Try <b>Low delay</b> when following movement or steering a camera. Choose <b>Buffered</b> for smoother playback on an uneven connection. If an older device can’t play video, <b>Compatibility</b> shows a series of stills without sound.</p>
+<p>A low-delay warning means the live player tried buffered playback. Check <b>Admin settings → Recording</b> separately for recording problems.</p></article>
+<article id="monitor-quality"><h2>Monitor quality</h2>
+<p>Choose Auto, Low or High for each saved monitor. The same setting is available inside the monitor under <b>Display</b>. See <a href="#quality">Picture quality</a> for how Auto switches streams.</p></article>
+</section>
+
+<section id="admin"><h1>Users and permissions</h1>
+<article id="users"><h2>Add a viewer</h2>
+<ol><li>Open <b>Admin settings → Users</b> and add a user. Give each person a separate account.</li><li>Choose which cameras the viewer can access. Grant controls such as PTZ, snapshots and playback individually.</li><li>Save the account and verify that the intended cameras and controls appear when signed in as that viewer.</li></ol></article>
+<article id="permissions"><h2>Shared monitors</h2>
+<p>To delegate monitor management, give the viewer access to all cameras. Choose <b>Create</b>, <b>Edit</b> and <b>Remove</b> independently. For a viewer who should only open existing monitors, leave all three off.</p></article>
+<article id="kiosk"><h2>Set up a kiosk</h2>
+<p>Sign in with a dedicated viewer account and choose a monitor under <b>Settings → Viewing preferences → Start page</b>. Open it full screen or <a href="#rotation">rotate between rooms</a>.</p>
+<p>A connected kiosk stays signed in. After a recorder restart or an extended period offline, sign in again.</p></article>
+<article id="history"><h2>Activity and sign-ins</h2>
+<p>Use <b>Admin settings → Activity</b> to search events by user, action or IP address. Times use the viewing device’s local time.</p>
+<p>Sign out on shared devices. HTTP leaves video and session cookies unencrypted. Keep access on a trusted private network.</p></article>
+<article id="diagnostics"><h2>Report Logs</h2>
+<p>In <b>Admin settings → Report Logs</b>, filter by browser and address to find errors from a kiosk or phone. Expand a report for the error message and suggested checks.</p></article>
+</section>
+
+<section id="notifications"><h1>Notifications</h1>
+<article id="inbox"><h2>Review and clear</h2>
+<p>The red dot on the bell indicates new notifications. Open it to preview them. Select an incident to see its details in <b>Admin settings → Notifications</b>. A recovered camera stays in the list with the start and resolution times.</p>
+<figure><img class="compact" src="guide/bell.png" alt="Sign-in warning and resolved storage incident in the notification list"></figure>
+<p><b>Clear all</b> clears the inbox for all administrators. Active incidents remain in the history. For audible alerts, enable <b>Play a sound on this device</b> and keep the tab open.</p></article>
+<article id="status"><h2>Camera status</h2>
+<dl><dt>Recording</dt><dd>The recorder is receiving footage. If recording stops unexpectedly, check the camera and storage. Use <b>View on timeline</b> when available to inspect the seconds before the interruption.</dd><dt>Connected or Scheduled</dt><dd>The camera’s stream port responded. Scheduled means the next recording window is pending. Open live video to confirm the picture and credentials.</dd><dt>Checking or Disconnected</dt><dd>If the camera stays disconnected, check power, cabling and the configured address and port.</dd></dl></article>
+<article id="signin"><h2>Repeated sign-in failures</h2>
+<p>Choose <b>View activity</b> on the alert to check when the attempts occurred and which address they came from.</p></article>
+</section>
+
+<section id="backups"><h1>Backups and restore</h1>
+<article id="local"><h2>Local configuration</h2>
+<p>Before a change, open <b>Admin settings → Backups</b>. Name a local copy and choose <b>Create backup</b>. It saves cameras, connection details, recording selections, schedules, presets and monitors on the recorder’s system disk.</p></article>
+<article id="encrypted"><h2>Encrypted copies</h2>
+<p>Lock important clips in the active archive. Choose <b>Download encrypted backup</b> or save to a separate mounted drive. Each copy includes configuration, camera logins and locked clips. Include snapshots if needed.</p>
+<figure><img src="guide/backup.png" alt="Encrypted backup actions and passphrase fields" class="medium"></figure>
+<p>Use a separate passphrase of at least 12 characters. Store it safely. It cannot be reset. Run <b>Verify a backup file</b> on a download. Make another copy after locking more clips.</p></article>
+<article id="restore"><h2>Restore settings</h2>
+<p>Choose <b>Import configuration from a file</b> and select a trusted .cpnvr file. Review the local copy, then choose <b>Restore</b> to apply it. Current users, drives, storage policies and footage stay in place. Recheck recording and schedules afterward.</p></article>
+<article id="extract"><h2>Recover clips and snapshots</h2>
+<p><a id="recoveryTool" href="/api/portable/recovery" download="recovery.py">Download recovery.py</a> as an administrator. This tool extracts media from an encrypted backup. On a trusted computer with Python 3 and libsodium, substitute your backup filename and choose a new output folder.</p>
+<code>python3 recovery.py my-backup.cpnvr --media recovered</code>
+<p>Enter the passphrase when prompted. Recovered media is unencrypted. Use <b>cameras.json</b> to match folder IDs to cameras.</p></article>
+</section>
+<nav id="pager" aria-label="Chapter navigation"></nav>
+</main>
+</div>
+</body></html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Couch Pups NVR</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/app.css"><script defer src="/diagnostics.js"></script><script defer src="/nacl-fast.min.js"></script><script defer src="/forms.js"></script><script defer src="/direct.js"></script><script defer src="/playback.js"></script><script defer src="/settings.js"></script><script defer src="/app.js"></script>
+</head><body>
+<header class="mast">
+<a class="identity" href="#all" aria-label="Couch Pups NVR home">
+<svg class="brand" viewBox="0 0 40 40" aria-hidden="true">
+ <path d="M3 13V8Q3 4 7 4H13M27 4H33Q37 4 37 8V13M3 27V32Q3 36 7 36H13M27 36H33Q37 36 37 32V27" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>
+ <g fill="currentColor"><ellipse cx="11" cy="18" rx="2.5" ry="3.6" transform="rotate(-25 11 18)"/><ellipse cx="16.6" cy="13" rx="2.6" ry="3.8"/><ellipse cx="23.4" cy="13" rx="2.6" ry="3.8"/><ellipse cx="29" cy="18" rx="2.5" ry="3.6" transform="rotate(25 29 18)"/>
+ <path d="M13 24q7-11 14 0c3 4 0 7-4 5q-3-1-6 0c-4 2-7-1-4-5"/></g>
+</svg><strong>Couch Pups</strong><small>NVR</small></a>
+<nav class="primaryNav" aria-label="Main"><div id="overview"></div><div id="manage"><button type="button" data-view="recordings">Recordings</button></div></nav>
+<div class="headerRight"><span class="pill" hidden id="health" role="status"></span><time id="clock" aria-label="Local time"></time>
+<div id="profile" hidden>
+  <button type="button" id="profileToggle" aria-label="Profile" aria-expanded="false" aria-controls="profileMenu" title="Profile">
+    <span id="avatar" aria-hidden="true"></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <div id="profileMenu" hidden></div>
+</div></div>
+</header>
+<div class="layout"><main id="main">
+<div class="eyebrow" id="eyebrow"></div>
+<div class="pageHead">
+ <div class="title"><h1 id="pageTitle">All cameras</h1><p id="pageSubtitle">Connecting…</p></div>
+ <div id="monitorStrip"><nav id="rooms" aria-label="Saved monitors"></nav><button id="createMonitor" type="button" aria-label="New monitor" title="New monitor">+</button></div>
+ <div id="pageActions"></div>
+</div><div id="notice" role="status" hidden></div><section id="content"></section></main></div>
+<div id="monitorBack" class="monitorBack" hidden></div>
+<div id="recordAlert" role="alert" hidden></div>
+<dialog id="signal" aria-labelledby="signalTitle">
+<div class="dialogHead"><h2 id="signalTitle">Playback details</h2><button class="ghost" id="signalClose" aria-label="Close playback details" type="button">×</button></div>
+<div id="stats"></div><div class="signalFoot"><small>Delay excludes camera processing and transit to the recorder. Dropped frames count from when this panel opened.</small><button type="button" id="catchUp" class="primary">Return to live</button></div>
+</dialog>
+<dialog id="focus"><div class="dialogHead"><h2 id="focusTitle">Camera</h2><button class="ghost" id="focusClose" type="button">Close</button></div><div id="focusBody"></div></dialog>
+<dialog id="monitorEditor" aria-labelledby="monitorTitle">
+<div class="dialogHead"><div class="monitorHeadingText"><h2 id="monitorTitle">New monitor</h2><small id="monitorContext" hidden></small></div><button type="button" id="monitorClose" aria-label="Close monitor editor">×</button></div>
+<div id="monitorSections" class="modes" role="group" aria-label="Monitor settings sections" hidden>
+<button type="button" aria-controls="displayOptions">Display</button>
+<button type="button" aria-controls="monitorForm">Manage monitor</button>
+</div>
+<div id="displayOptions" hidden></div>
+<form id="monitorForm" method="post">
+<div id="monitorError" class="error" role="alert" hidden></div>
+<label>Monitor name<input name="title" placeholder="Front room" maxlength="96" autocomplete="off" required></label>
+<div class="sectionLabel"><strong>Cameras</strong><span id="selectedCount"></span></div>
+<div id="members"></div>
+<button type="button" id="addToMonitor" class="ghost" hidden>+ Set up a new camera</button>
+<div class="formActions"><button id="removeMonitor" type="button" class="danger">Delete monitor</button><button type="submit" class="primary">Save monitor</button></div>
+</form></dialog>
+<dialog id="editor" aria-labelledby="editTitle"><div class="dialogHead"><h2 id="editTitle">Camera settings</h2><button class="ghost" id="editClose" aria-label="Close camera editor" type="button">×</button></div>
+<form id="editorForm" method="post" autocomplete="off"><div id="editError" role="alert" hidden></div>
+<section id="discoveryPanel" class="panel discovery"><div class="panelBody">
+<div class="buttons"><button type="button" id="findCameras" class="primary">Find cameras</button><button type="button" id="manualCamera" class="ghost">Enter manually</button></div>
+<p id="discoveryStatus" role="status">Find ONVIF cameras on this local network.</p><div id="discovered"></div>
+</div></section><div class="fields">
+<label class="wide">Camera name<input name="name" required maxlength="96" placeholder="Camera name"></label>
+<fieldset class="wide rates"><legend>Live frame rate</legend>
+<div class="fields"><label>Low stream<select name="sub_fps"></select></label>
+<label>Full stream<select name="main_fps"></select></label></div>
+<small>Frame rate limits affect all live viewers and increase CPU use.</small></fieldset>
+<details class="wide" id="aspectOptions"><summary>Display aspect ratio</summary>
+<div class="fields"><label>Low stream aspect ratio<select name="sub_aspect"></select></label>
+<label>Full stream aspect ratio<select name="main_aspect"></select></label>
+</div></details>
+<fieldset id="membership" class="wide"><legend>Monitors</legend><div id="monitorChoices"></div></fieldset>
+<details id="connection" class="wide"><summary>Camera connection</summary><div class="fields">
+<label class="wide">ONVIF endpoint (optional)<input name="onvif" maxlength="2048" placeholder="http://192.168.1.40:8000/onvif/device_service"></label>
+<label>ONVIF user<input name="onvif_user" autocomplete="off"></label>
+<label>ONVIF password<input name="onvif_password" type="password" autocomplete="new-password" maxlength="256"></label>
+<label class="check wide" id="clearPwLabel"><input type="checkbox" name="clearPw"> Clear the saved ONVIF password</label>
+<div class="wide buttons" id="streamActions" hidden><button type="button" id="loadStreams" class="ghost">Load camera streams</button><span id="streamStatus" role="status"></span></div>
+</div></details>
+<label class="check wide"><input type="checkbox" name="audio"> Include camera audio</label>
+<details class="wide" id="cameraRecording"><summary>Recording <span id="planSummary"></span></summary>
+<div class="cameraPlan"><label class="check"><input type="checkbox" name="record"> Enable recording</label><div id="inlinePlan"></div></div></details>
+<details id="manualFields" class="wide"><summary>Manual setup and advanced options</summary><div class="fields">
+<label class="wide">Main stream (RTSP)<input name="main" type="password" autocomplete="new-password" maxlength="2048" placeholder="rtsp://192.168.1.40:554/stream"><small>Full quality. Leave blank to keep the saved stream.</small></label>
+<label class="wide">Substream (optional)<input name="sub" type="password" autocomplete="new-password" maxlength="2048" placeholder="rtsp://192.168.1.40:554/sub"><small>Low bandwidth. Leave blank to keep the saved stream.</small></label>
+<label class="check wide" id="clearSubLabel"><input type="checkbox" name="clearSub"> Remove the saved substream</label>
+<label class="check wide"><input type="checkbox" name="smooth"> Smooth uneven timestamps in low-delay full quality</label>
+<small class="wide">For H.264 streams without B-frames. Uses the source frame rate and skips converted video.</small>
+<label>PTZ direction<select name="ptz_axes">
+<option value="auto">Automatic</option><option value="normal">Standard</option>
+<option value="pan">Reverse left and right</option><option value="tilt">Reverse up and down</option>
+<option value="both">Reverse both axes</option></select></label>
+<label>PTZ profile token (optional)<input name="profile" maxlength="256"></label>
+<label>Keep recordings (days)<input name="days" type="number" min="1" max="90" required></label>
+
+<label class="check wide"><input type="checkbox" name="record_h264"> Convert recordings to H.264 (higher CPU use)</label>
+<label class="check wide"><input type="checkbox" name="transcode"> Convert live video to H.264 for browser compatibility</label>
+</div></details>
+<div id="probeActions" class="wide probeActions"><div class="buttons">
+<button id="testMainStream" type="button" class="ghost">Test main stream</button><button id="testSubStream" type="button" class="ghost" hidden>Test low-bandwidth stream</button>
+</div><p id="probeStatus" role="status"></p></div>
+</div><div class="formActions"><small id="editMode"></small><button class="danger" id="removeCamera" type="button">Remove camera</button><button class="primary" type="submit">Save camera</button></div></form></dialog>
+</body></html>

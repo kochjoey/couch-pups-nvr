@@ -1,0 +1,32 @@
+[Unit]
+Description=Couch Pups NVR
+Wants=network-online.target
+After=network-online.target local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=couch-nvr
+Group=couch-nvr
+StateDirectory=couch-pups-nvr
+StateDirectoryMode=0700
+WorkingDirectory=/usr/lib/couch-pups-nvr
+EnvironmentFile=/etc/couch-pups-nvr/network.conf
+Environment=NVR_DATA=/var/lib/couch-pups-nvr/state
+Environment=NVR_LEGACY_PASSWORD_FILE=/var/lib/couch-pups-nvr/admin-password
+Environment=NVR_LAN_HTTP=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=/usr/bin/python3 -I /usr/lib/couch-pups-nvr/initialize.py
+ExecStart=/usr/bin/python3 -B /usr/lib/couch-pups-nvr/app.py
+KillMode=mixed
+TimeoutStopSec=45
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+LimitCORE=0
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

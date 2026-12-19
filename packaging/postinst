@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+[ "$1" = configure ] || exit 0
+if ! id couch-nvr >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /var/lib/couch-pups-nvr --shell /usr/sbin/nologin couch-nvr
+fi
+[ "$(id -u couch-nvr)" -ne 0 ] && [ "$(id -gn couch-nvr)" = couch-nvr ]
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    if [ -z "${2:-}" ]; then
+        systemctl enable --now couch-pups-nvr.service
+    else
+        systemctl try-restart couch-pups-nvr.service
+    fi
+else
+    systemctl enable couch-pups-nvr.service
+fi
+echo "On the recorder's root console run couch-pups-nvr setup to configure LAN access."
+echo "Use couch-pups-nvr setup-code for first-time setup, then choose your password in the browser."

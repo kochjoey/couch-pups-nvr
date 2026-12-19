@@ -1,0 +1,103 @@
+#!/usr/bin/python3 -I
+"""Local administrator commands for a packaged recorder."""
+import fcntl
+import struct
+import ipaddress
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+CONFIG=Path('/etc/couch-pups-nvr/network.conf')
+PRIVATE=tuple(map(ipaddress.IPv4Network,('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')))
+
+
+def addresses():
+    """Map primary Linux IPv4 interface addresses to directly attached LANs."""
+    result={}
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        for _,name in socket.if_nameindex():
+            req=struct.pack('256s',os.fsencode(name)[:15])
+            try:
+                host=socket.inet_ntoa(fcntl.ioctl(sock,0x8915,req)[20:24]) # SIOCGIFADDR
+                mask=socket.inet_ntoa(fcntl.ioctl(sock,0x891b,req)[20:24]) # SIOCGIFNETMASK
+                net=ipaddress.IPv4Network((host,mask),strict=False)
+            except (ValueError,OSError): continue
+            if any(net.subnet_of(r) for r in PRIVATE): result[host]=str(net)
+    return result
+
+
+def network_config(host,viewers,cameras):
+    address=ipaddress.IPv4Address(host)
+    if not any(address in net for net in PRIVATE): raise ValueError('Choose a private LAN address.')
+    def ranges(text):
+        nets=[ipaddress.IPv4Network(x.strip()) for x in text.split(',')]
+        if not all(any(n.subnet_of(r) for r in PRIVATE) for n in nets):
+            raise ValueError('Use private IPv4 networks or addresses.')
+        return ','.join(map(str,nets))
+    return (f'NVR_BIND={address}\nNVR_ALLOW_SUBNETS={ranges(viewers)}\n'
+            f'NVR_CAMERA_SUBNETS={ranges(cameras)}\nNVR_DISCOVERY_INTERFACE={address}\n')
+
+
+def save(config):
+    fd,path=tempfile.mkstemp(dir=CONFIG.parent)
+    try:
+        with os.fdopen(fd,'w') as f:
+            f.write(config)
+            f.flush()
+            os.fsync(fd)
+        os.replace(path,CONFIG)
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+def setup():
+    hosts=addresses()
+    if not hosts: raise SystemExit('No private IPv4 address found. Check the server network.')
+    print('This enables HTTP for your trusted LAN. Video and cookies are unencrypted.')
+    print('Local IPv4 addresses are',', '.join(hosts))
+    host=input(f'Recorder IPv4 [{next(iter(hosts))}] > ').strip() or next(iter(hosts))
+    if host not in hosts: raise SystemExit('Choose an address assigned to this server.')
+    print('All devices on this LAN can reach sign-in. Find cameras uses the same LAN.')
+    config=network_config(host,hosts[host],hosts[host])
+    print(config,end='')
+    print('Restarting the service interrupts recording and signs out viewers.')
+    if input('Apply these settings and restart? [y/N] ').strip().lower() not in ('y','yes'): return
+    old=CONFIG.read_text()
+    if old==config:
+        print('These settings are already saved.')
+        return
+    if 'NVR_BIND='+host not in old.splitlines():
+        try:
+            with socket.socket() as probe: probe.bind((host,8787))
+        except OSError: raise SystemExit('Port 8787 already in use on this address. Check for another recorder.')
+    save(config)
+    try:
+        subprocess.run(['systemctl','restart','couch-pups-nvr.service'],check=True)
+        for _ in range(60):
+            try:
+                with socket.create_connection((host,8787),timeout=1): break
+            except OSError: time.sleep(.5)
+        else: raise RuntimeError('Recorder did not start.')
+    except (RuntimeError,subprocess.CalledProcessError,OSError,KeyboardInterrupt):
+        save(old)
+        subprocess.run(['systemctl','restart','couch-pups-nvr.service'],check=True)
+        raise SystemExit('Could not start with these settings. Restored the previous network configuration.')
+    print(f'Open http://{host}:8787/login')
+
+
+def main():
+    if sys.argv[1:] not in (['setup-code'],['setup']):
+        raise SystemExit('Run couch-pups-nvr setup or couch-pups-nvr setup-code from a root console.')
+    if os.geteuid()!=0: raise SystemExit('Run from a root console on the recorder.')
+    if sys.argv[1]=='setup-code':
+        if not sys.stdout.isatty(): raise SystemExit('Use a private terminal for the setup code.')
+        os.execv('/usr/sbin/runuser',['runuser','-u','couch-nvr','--','/usr/bin/python3','-B','/usr/lib/couch-pups-nvr/app.py','--data','/var/lib/couch-pups-nvr/state','--setup-code'])
+    try: setup()
+    except (ValueError,EOFError) as error: raise SystemExit(str(error) or 'Setup cancelled.')
+
+
+if __name__=='__main__': main()

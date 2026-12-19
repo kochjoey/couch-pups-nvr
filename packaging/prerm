@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+if [ "$1" = remove ]; then
+    if [ -d /run/systemd/system ]; then systemctl stop couch-pups-nvr.service; fi
+    systemctl disable couch-pups-nvr.service
+fi

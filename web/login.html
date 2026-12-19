@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Couch Pups NVR</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/app.css">
+<script defer src="/nacl-fast.min.js"></script><script defer src="/forms.js"></script><script defer src="/login.js"></script>
+</head><body class="signInPage">
+<main>
+<div class="loginGrid" aria-hidden="true">
+  <i></i><i></i><i></i>
+  <i></i><i></i><i></i>
+  <i></i><i></i><i></i>
+</div>
+<section class="signIn" aria-labelledby="loginTitle">
+<div class="identity">
+<svg class="brand" viewBox="0 0 40 40" aria-hidden="true">
+ <path d="M3 13V8Q3 4 7 4H13M27 4H33Q37 4 37 8V13M3 27V32Q3 36 7 36H13M27 36H33Q37 36 37 32V27" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/>
+ <g fill="currentColor"><ellipse cx="11" cy="18" rx="2.5" ry="3.6" transform="rotate(-25 11 18)"/><ellipse cx="16.6" cy="13" rx="2.6" ry="3.8"/><ellipse cx="23.4" cy="13" rx="2.6" ry="3.8"/><ellipse cx="29" cy="18" rx="2.5" ry="3.6" transform="rotate(25 29 18)"/>
+ <path d="M13 24q7-11 14 0c3 4 0 7-4 5q-3-1-6 0c-4 2-7-1-4-5"/></g>
+</svg><h1 id="loginTitle">Couch Pups <span>NVR</span></h1></div>
+<aside id="firstLogin" hidden aria-labelledby="welcomeTitle">
+<strong id="welcomeTitle">Create your admin password</strong>
+<p>Get a one-time setup code in the recorder’s root console. Each code expires 15 minutes after you generate it. Run the command again to replace it.</p>
+<code>couch-pups-nvr setup-code</code>
+</aside>
+<form id="login" method="post" action="/api/sign-in">
+<div id="codeRow" hidden>
+<label for="setupCode">Setup code</label>
+<input id="setupCode" autocomplete="one-time-code" spellcheck="false" autocapitalize="none" maxlength="32" placeholder="xxxx-xxxx-xxxx-xxxx">
+</div>
+<div id="userRow">
+<label for="username">Username</label>
+<div class="loginField">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg>
+<input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+</div></div>
+<div>
+<label for="password">Password</label>
+<div class="loginField">
+<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
+<input type="password" id="password" autocomplete="current-password" required>
+<button class="ghost" type="button" id="reveal" aria-label="Show password" title="Show password" aria-controls="password">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3.2"/><path class="slash" d="M3 3l18 18"/></svg>
+</button></div></div>
+<div id="confirmRow" hidden>
+<label for="confirmPassword">Confirm password</label>
+<input type="password" id="confirmPassword" autocomplete="new-password">
+<small id="passwordHint" aria-live="polite"></small>
+</div>
+<div class="error" role="alert" hidden></div>
+<button class="primary" type="submit"><span>Sign in</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
+</form>
+<noscript>Enable JavaScript to sign in.</noscript>
+</section></main></body></html>
