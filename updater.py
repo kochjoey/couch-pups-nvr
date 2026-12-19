@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 NAME='couch-pups-nvr'
-VERSION='2026.12.19-2'
+VERSION='2026.12.19-3'
 SOCKET='/run/couch-pups-update.sock'
 LOCK=Path('/run/couch-pups-update.lock')
 SOURCE='/kochjoey/couch-pups-nvr/main/downloads/'

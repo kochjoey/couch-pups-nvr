@@ -1574,33 +1574,25 @@ body[data-view=manual] .mast{position:sticky;top:0;z-index:12}
 .orderList{margin-top:16px}
 .tileZoom{
  position:fixed;right:clamp(16px,2.35vw,42px);bottom:18px;z-index:5;
- display:flex;align-items:center;gap:6px;padding:3px;
- background:linear-gradient(120deg,#24528c70,#102849a8);border:1px solid #70b4ff50;
- border-radius:24px;box-shadow:inset 0 1px #c0dfff12,0 4px 16px #020b2052;
- -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)
+ display:flex;align-items:center;gap:5px;color:#63b6ff
 }
-.tileZoom .dockButton{width:32px;height:32px;border-radius:50%;color:#90caff}
-.tileZoom .dockButton:hover:not(:disabled){color:white;background:#459aff38;border-color:transparent}
+.tileZoom .dockButton{width:34px;height:36px;border-radius:50%;color:inherit}
+.tileZoom .dockButton svg{width:21px;height:21px;stroke-width:2}
+.tileZoom .dockButton:hover:not(:disabled){color:#a5d8ff;background:transparent;border-color:transparent}
 .tileZoom input[type=range]{
- margin:0;padding:0;border:0;background:transparent;accent-color:#65b4ff;
- width:120px;min-height:28px;cursor:pointer;border-radius:16px
+ margin:0;padding:0;border:0;background:transparent;color:inherit;accent-color:currentColor;
+ width:130px;min-height:32px;cursor:pointer;border-radius:16px
 }
 @media (forced-colors:none){
- [data-size=medium]+.tileZoom{--fill:50%}
- [data-size=large]+.tileZoom{--fill:100%}
- .tileZoom input[type=range]{
-  -webkit-appearance:none;appearance:none;
-  --track:linear-gradient(to right,#428aff,#72caff var(--fill,0%),#82b9ff47 var(--fill,0%));
-  --glow:0 0 0 4px #449cff24,0 0 10px #479fff80
- }
- .tileZoom input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:var(--track)}
- .tileZoom input::-moz-range-track{height:4px;border-radius:4px;background:var(--track)}
+ .tileZoom input[type=range]{-webkit-appearance:none;appearance:none}
+ .tileZoom input::-webkit-slider-runnable-track{height:2px;border-radius:2px;background:currentColor}
+ .tileZoom input::-moz-range-track{height:2px;border-radius:2px;background:currentColor}
  .tileZoom input::-webkit-slider-thumb{
-  -webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;
-  background:#62b5ff;border:2px solid #d5eeff;box-shadow:var(--glow)
+  -webkit-appearance:none;box-sizing:border-box;width:14px;height:14px;margin-top:-6px;
+  border:3px solid currentColor;border-radius:50%;background:var(--bg)
  }
  .tileZoom input::-moz-range-thumb{
-  width:10px;height:10px;border-radius:50%;background:#62b5ff;border:2px solid #d5eeff;box-shadow:var(--glow)
+  box-sizing:border-box;width:14px;height:14px;border:3px solid currentColor;border-radius:50%;background:var(--bg)
  }
 }
 @media (max-width:720px), (max-width:960px) and (pointer:coarse){
